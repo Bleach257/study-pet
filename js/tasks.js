@@ -1,0 +1,93 @@
+/* 任务栏：CRUD、倒计时、按紧迫度排序 */
+(function () {
+  "use strict";
+
+  function nowSec() { return Math.floor(Date.now() / 1000); }
+
+  function newId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function parseDue(due) {
+    // "YYYY-MM-DDTHH:mm" -> epoch 秒（本地时区）
+    return Math.floor(new Date(due).getTime() / 1000);
+  }
+
+  function fmtDueLocal(d) {
+    const pad = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function add(data, { title, due, prio, note }) {
+    const task = {
+      id: newId(),
+      title: title.trim(),
+      note: (note || "").trim(),
+      due,
+      prio: prio || "med",
+      done: false,
+      doneAt: null,
+      notified: { h48: false, h24: false },
+    };
+    data.tasks.push(task);
+    Storage.save(data);
+    return task;
+  }
+
+  function remove(data, id) {
+    data.tasks = data.tasks.filter(t => t.id !== id);
+    Storage.save(data);
+  }
+
+  function toggleDone(data, id) {
+    const t = data.tasks.find(t => t.id === id);
+    if (!t) return null;
+    t.done = !t.done;
+    t.doneAt = t.done ? nowSec() : null;
+    Storage.save(data);
+    return t;
+  }
+
+  /* 剩余秒数（已过期为负） */
+  function secondsLeft(task) {
+    return parseDue(task.due) - nowSec();
+  }
+
+  function fmtCountdown(sec) {
+    if (sec < 0) return "已截止";
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d > 0) return `${d} 天 ${h} 小时`;
+    if (h > 0) return `${h} 小时 ${m} 分`;
+    return `${m} 分钟`;
+  }
+
+  /* 通知层级：2 = 24h 内, 1 = 48h 内, 0 = 还远 */
+  function urgency(task) {
+    const left = secondsLeft(task);
+    if (left < 0) return "over";
+    if (left <= 24 * 3600) return "urgent";
+    if (left <= 48 * 3600) return "warn";
+    return "far";
+  }
+
+  /* 排序：未完成在前，紧迫优先，同级按截止时间 */
+  function sortOpen(tasks) {
+    return tasks
+      .filter(t => !t.done)
+      .sort((a, b) => parseDue(a.due) - parseDue(b.due));
+  }
+
+  function fmtDueDisplay(due) {
+    const d = new Date(due);
+    const pad = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  window.Tasks = {
+    add, remove, toggleDone, secondsLeft, fmtCountdown, urgency, sortOpen,
+    parseDue, fmtDueLocal, fmtDueDisplay, newId,
+  };
+  window.TasksOpenSort = sortOpen;
+})();

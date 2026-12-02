@@ -1,0 +1,290 @@
+/* StudyPet 像素风样式 */
+:root {
+  --bg: #1e1e2e;
+  --bg-soft: #2a2a3c;
+  --panel: #31314a;
+  --line: #565677;
+  --text: #e8e8f0;
+  --dim: #9a9ab5;
+  --accent: #ffd166;
+  --green: #6bcb77;
+  --red: #ff6b6b;
+  --yellow: #f9c74f;
+  --shadow: 0 4px 0 #14141f;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Press Start 2P", ui-monospace, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+@media (min-width: 700px) { html, body { font-size: 13px; } }
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-image:
+    radial-gradient(circle at 20% 10%, #2626400f 0, transparent 40%),
+    radial-gradient(circle at 85% 85%, #2626400f 0, transparent 40%);
+}
+
+canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-soft);
+  border-bottom: 3px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand canvas { width: 32px; height: 32px; }
+.brand h1 { font-size: 15px; margin: 0; color: var(--accent); }
+.brand .en { color: var(--dim); font-size: 10px; }
+
+.stats { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.stat {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  padding: 4px 10px;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.stat .label { color: var(--dim); font-size: 10px; }
+.stat .value { color: var(--green); font-size: 11px; }
+
+/* ---------- 布局 ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  padding: 16px;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  flex: 1;
+}
+@media (min-width: 900px) {
+  .layout { grid-template-columns: 380px 1fr; }
+}
+
+.panel {
+  background: var(--panel);
+  border: 3px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 18px;
+  position: relative;
+}
+.panel h2 { margin: 0 0 14px; font-size: 14px; color: var(--accent); }
+
+/* ---------- 宠物面板 ---------- */
+.pet-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pet-stage-wrap {
+  background: var(--bg);
+  border: 3px solid var(--line);
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 18px 0;
+  position: relative;
+  overflow: hidden;
+}
+.pet-stage-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, #44445f 0 6px, #3a3a54 6px 12px);
+}
+#pet-canvas { width: 192px; height: 192px; }
+
+.pet-info { text-align: center; }
+.pet-name { font-size: 14px; color: var(--text); }
+.pet-mood { font-size: 10px; color: var(--dim); margin-top: 4px; }
+
+.fullness { width: 100%; }
+.fullness-label { font-size: 10px; color: var(--dim); margin-bottom: 6px; }
+.fullness-bar {
+  height: 18px;
+  background: var(--bg);
+  border: 2px solid var(--line);
+  padding: 2px;
+}
+.fullness-fill {
+  height: 100%;
+  width: 100%;
+  background: repeating-linear-gradient(90deg, var(--green) 0 6px, #58aa63 6px 12px);
+  transition: width .4s steps(8);
+}
+.fullness-fill.warn { background: repeating-linear-gradient(90deg, var(--yellow) 0 6px, #d9a93f 6px 12px); }
+.fullness-fill.hungry { background: repeating-linear-gradient(90deg, var(--red) 0 6px, #d95a5a 6px 12px); }
+
+/* ---------- 计时 ---------- */
+.timer-display {
+  font-size: 26px;
+  color: var(--accent);
+  letter-spacing: 2px;
+  margin: 4px 0;
+}
+.task-link { display: flex; flex-direction: column; gap: 4px; width: 100%; font-size: 10px; color: var(--dim); }
+.task-link select {
+  font-family: inherit;
+  font-size: 11px;
+  background: var(--bg);
+  color: var(--text);
+  border: 2px solid var(--line);
+  padding: 6px;
+}
+
+.btn {
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  background: var(--bg);
+  color: var(--text);
+  border: 2px solid var(--line);
+  padding: 10px 14px;
+  box-shadow: var(--shadow);
+  transition: transform .05s;
+}
+.btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #14141f; }
+.btn-study { width: 100%; font-size: 14px; padding: 14px; }
+.btn-start { background: #2d5a3d; border-color: var(--green); color: #c3f0c8; }
+.btn-stop { background: #5a2d2d; border-color: var(--red); color: #f0c3c3; }
+.btn-small { font-size: 10px; padding: 6px 10px; }
+
+/* ---------- 任务栏 ---------- */
+.task-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.task-form input, .task-form select {
+  font-family: inherit;
+  font-size: 11px;
+  background: var(--bg);
+  color: var(--text);
+  border: 2px solid var(--line);
+  padding: 8px;
+  width: 100%;
+}
+.task-form-row { display: flex; gap: 8px; }
+.task-form-row input, .task-form-row select { flex: 1; }
+.task-form-row .btn { flex: 0 0 auto; }
+
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.task-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  background: var(--bg-soft);
+  border: 2px solid var(--line);
+  border-left: 6px solid var(--yellow);
+  padding: 10px 12px;
+}
+.task-item.prio-high { border-left-color: var(--red); }
+.task-item.prio-med { border-left-color: var(--yellow); }
+.task-item.prio-low { border-left-color: var(--green); }
+.task-item .check {
+  width: 18px; height: 18px;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  cursor: pointer;
+  align-self: start;
+  margin-top: 3px;
+  display: grid;
+  place-items: center;
+  color: var(--green);
+  font-size: 12px;
+}
+.task-item .title { font-size: 12px; word-break: break-all; }
+.task-item .meta { font-size: 10px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 10px; }
+.task-item .note { font-size: 10px; color: var(--dim); grid-column: 2; }
+.task-item .del {
+  grid-column: 2;
+  justify-self: end;
+  background: none;
+  border: none;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 10px;
+}
+.task-item .del:hover { color: var(--red); }
+.task-item .countdown { font-size: 10px; }
+.countdown.warn { color: var(--yellow); }
+.countdown.urgent { color: var(--red); animation: blink 1s steps(2) infinite; }
+.task-item.done-item .title { text-decoration: line-through; color: var(--dim); }
+
+@keyframes blink { 50% { opacity: .35; } }
+
+.done-box { margin-top: 14px; }
+.done-box summary { cursor: pointer; color: var(--dim); font-size: 10px; }
+
+/* ---------- 弹窗 / Toast ---------- */
+.modal {
+  position: fixed; inset: 0;
+  background: #000a;
+  display: grid; place-items: center;
+  z-index: 10;
+}
+.modal.hidden, .toast.hidden { display: none; }
+.modal-box {
+  background: var(--panel);
+  border: 3px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 24px;
+  max-width: 520px;
+  text-align: center;
+}
+.modal-box h2 { color: var(--accent); font-size: 14px; }
+.picker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+.picker-cell {
+  background: var(--bg);
+  border: 2px solid var(--line);
+  padding: 10px;
+  cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.picker-cell:hover { border-color: var(--accent); }
+.picker-cell canvas { width: 64px; height: 64px; }
+.picker-cell .pname { font-size: 10px; }
+.hint { font-size: 10px; color: var(--dim); }
+
+.toast {
+  position: fixed;
+  left: 50%; bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 2px solid var(--accent);
+  color: var(--text);
+  padding: 10px 16px;
+  font-size: 11px;
+  z-index: 20;
+  max-width: 90vw;
+}
+
+/* ---------- 页脚 ---------- */
+.foot { padding: 12px 16px; text-align: center; color: var(--dim); font-size: 9px; border-top: 2px solid var(--line); }
+.foot p { margin: 0; }
+
+/* ---------- 移动端 ---------- */
+@media (max-width: 600px) {
+  .stats { margin-left: 0; width: 100%; }
+  .stat { flex: 1; justify-content: center; }
+  .picker-grid { grid-template-columns: repeat(2, 1fr); }
+  .timer-display { font-size: 22px; }
+}
+
+/* ---------- 学习中特效 ---------- */
+body.studying .pet-stage-wrap { border-color: var(--green); }
+#pet-canvas.eating { animation: bounce .4s steps(2) infinite; }
+@keyframes bounce { 50% { transform: translateY(-6px); } }

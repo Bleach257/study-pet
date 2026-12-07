@@ -36,15 +36,32 @@ const C = {
 };
 
 const frame = new Uint8Array(W * H * 3);
-function fill(x0, y0, w, h, color) {
-  const [r, g, b] = color;
-  for (let y = y0; y < y0 + h; y++) {
-    if (y < 0 || y >= H) continue;
-    for (let x = x0; x < x0 + w; x++) {
-      if (x < 0 || x >= W) continue;
-      const i = (y * W + x) * 3;
-      frame[i] = r; frame[i + 1] = g; frame[i + 2] = b;
+/* row template cache: color -> one row of a 1920-wide strip (for fast memcpy) */
+const rowTplCache = new Map();
+function rowTpl(color) {
+  const key = color.join(",");
+  let tpl = rowTplCache.get(key);
+  if (!tpl) {
+    tpl = new Uint8Array(W * 3);
+    for (let x = 0; x < W; x++) {
+      const i = x * 3;
+      tpl[i] = color[0]; tpl[i + 1] = color[1]; tpl[i + 2] = color[2];
     }
+    rowTplCache.set(key, tpl);
+  }
+  return tpl;
+}
+function fill(x0, y0, w, h, color) {
+  x0 = Math.round(x0); y0 = Math.round(y0); w = Math.round(w); h = Math.round(h);
+  const x1 = x0 + w, y1 = y0 + h;
+  if (x1 <= 0 || y1 <= 0 || x0 >= W || y0 >= H) return;
+  const cx0 = Math.max(0, x0), cy0 = Math.max(0, y0);
+  const cx1 = Math.min(W, x1), cy1 = Math.min(H, y1);
+  const rowBytes = (cx1 - cx0) * 3;
+  const tpl = rowTpl(color);
+  const srcOff = cx0 * 3;
+  for (let y = cy0; y < cy1; y++) {
+    frame.set(tpl.subarray(srcOff, srcOff + rowBytes), y * W * 3 + srcOff);
   }
 }
 function hexToRgb(hex) {
@@ -569,24 +586,51 @@ function sceneOutro(t) {
 }
 
 /* ================= main loop ================= */
-process.stderr.write("rendering " + TOTAL + " frames...\n");
-let lastPct = -1;
-for (let f = 0; f < TOTAL; f++) {
-  const t = f / FPS;
-  if (t < 8) sceneIntro(t);
-  else if (t < 24) scenePick(t);
-  else if (t < 40) sceneStats(t);
-  else if (t < 56) sceneHunger(t);
-  else if (t < 72) sceneTasks(t);
-  else if (t < 88) sceneCharts(t);
-  else if (t < 92) sceneLogo(t);
-  else sceneOutro(t);
+const SCENES = { sceneIntro, scenePick, sceneStats, sceneHunger, sceneTasks, sceneCharts, sceneLogo, sceneOutro };
+const SCENE_MID = { sceneIntro: 6, scenePick: 20, sceneStats: 32, sceneHunger: 50, sceneTasks: 64, sceneCharts: 80, sceneLogo: 90, sceneOutro: 102 };
 
-  process.stdout.write(Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength));
-  const pct = Math.floor(f / TOTAL * 100);
-  if (pct !== lastPct && pct % 10 === 0) {
-    process.stderr.write(pct + "%\n");
-    lastPct = pct;
+if (process.argv.includes("--bench")) {
+  for (const [name, fn] of Object.entries(SCENES)) {
+    const t0 = performance.now();
+    const mid = SCENE_MID[name];
+    for (let i = 0; i < 30; i++) fn(mid + i / FPS);
+    const ms = (performance.now() - t0) / 30;
+    console.log(name.padEnd(14), ms.toFixed(1) + "ms/frame");
   }
+  process.exit(0);
 }
-process.stderr.write("done\n");
+
+process.stderr.write("rendering " + TOTAL + " frames...\n");
+const frameBuf = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength);
+const writeFrame = () => {
+  const ok = process.stdout.write(frameBuf);
+  if (!ok) {
+    return new Promise(resolve => process.stdout.once("drain", resolve));
+  }
+  return null;
+};
+let lastPct = -1;
+let pending = null;
+(async () => {
+  for (let f = 0; f < TOTAL; f++) {
+    const t = f / FPS;
+    if (t < 8) sceneIntro(t);
+    else if (t < 24) scenePick(t);
+    else if (t < 40) sceneStats(t);
+    else if (t < 56) sceneHunger(t);
+    else if (t < 72) sceneTasks(t);
+    else if (t < 88) sceneCharts(t);
+    else if (t < 92) sceneLogo(t);
+    else sceneOutro(t);
+
+    const p = writeFrame();
+    if (p) await p;
+    const pct = Math.floor(f / TOTAL * 100);
+    if (pct !== lastPct && pct % 10 === 0) {
+      process.stderr.write(pct + "%\n");
+      lastPct = pct;
+    }
+  }
+  process.stderr.write("done\n");
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

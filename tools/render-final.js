@@ -46,9 +46,13 @@ const ffVid = cp.spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", 
   "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", silentVid],
   { stdio: ["pipe", "inherit", "inherit"] });
 
-frameProc.stdout.on("data", c => ffVid.stdin.write(c));
-frameProc.stdout.on("end", () => ffVid.stdin.end());
-frameProc.on("exit", code => { if (code !== 0) { console.error("frame renderer failed:", code); process.exit(1); } });
+let ffmpegAlive = true;
+ffVid.stdin.on("error", () => { ffmpegAlive = false; frameProc.kill("SIGKILL"); });
+frameProc.stdout.on("data", c => {
+  if (ffmpegAlive && ffVid.stdin.writable) ffVid.stdin.write(c);
+});
+frameProc.stdout.on("end", () => { if (ffmpegAlive) ffVid.stdin.end(); });
+frameProc.on("exit", code => { if (code !== 0 && ffmpegAlive) { console.error("frame renderer failed:", code); process.exit(1); } });
 
 ffVid.on("exit", code => {
   if (code !== 0) { console.error("silent video encode failed:", code); process.exit(1); }

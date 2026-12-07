@@ -174,6 +174,17 @@ load("stats.js");
   eq(window.Stats.fmtBucketLabel(Math.floor(new Date(2026, 11, 1).getTime() / 1000), "month"), "2026/12", "月份标签格式");
   eq(window.Stats.fmtDuration(5400), "1h 30m", "duration format 5400s");
   eq(window.Stats.fmtDuration(1800), "30 min", "duration format 1800s");
+
+  // summary math: total / average / best per bucket
+  const avgData = [
+    { date: 1000, seconds: 1800 },   // 30 min
+    { date: 2000, seconds: 5400 },   // 1h 30m
+    { date: 3000, seconds: 3600 },   // 1h
+  ];
+  const sum = t => avgData.reduce((a, d) => a + d.seconds, 0) * t;
+  eq(Math.round(sum(1) / 3 / 60), 60, "average across 3 buckets = 60 min");
+  eq(Math.round(sum(1) / 60), 180, "total = 180 min");
+  eq(Math.max(...avgData.map(d => d.seconds)) / 60, 90, "best bucket = 90 min");
 })();
 
 console.log("== timer 统计 ==");

@@ -120,19 +120,57 @@
     return n;
   }
 
+  /* ---------- Summary tiles (stat tiles per dataviz spec) ---------- */
+  const GRAN_LABEL = { day: "day", week: "week", month: "month" };
+
+  function buildSummary(container, data, granularity) {
+    const total = data.reduce((a, d) => a + d.seconds, 0);
+    const avg = total / data.length;
+    const best = data.reduce((a, d) => Math.max(a, d.seconds), 0);
+    const unit = GRAN_LABEL[granularity] || "period";
+
+    const wrap = document.createElement("div");
+    wrap.className = "stats-summary";
+
+    const tiles = [
+      { label: "Total", value: fmtDuration(total), sub: `${data.length} ${unit}${data.length === 1 ? "" : "s"} tracked` },
+      { label: "Average per " + unit, value: fmtDuration(avg), sub: "across tracked periods" },
+      { label: "Best " + unit, value: fmtDuration(best), sub: "your record" },
+    ];
+    for (const t of tiles) {
+      const tile = document.createElement("div");
+      tile.className = "stat-tile";
+      const l = document.createElement("span");
+      l.className = "tile-label";
+      l.textContent = t.label;
+      const v = document.createElement("span");
+      v.className = "tile-value";
+      v.textContent = t.value;
+      const s = document.createElement("span");
+      s.className = "tile-sub";
+      s.textContent = t.sub;
+      tile.append(l, v, s);
+      wrap.append(tile);
+    }
+    container.append(wrap);
+  }
+
   /* Main render entry: container is the host div, granularity is day|week|month */
   function render(container, sessions, activeSession, granularity) {
     const data = aggregate(sessions, activeSession, granularity);
 
+    container.replaceChildren();
+
     // empty-data placeholder
     if (data.length === 0) {
-      container.replaceChildren();
       const empty = document.createElement("p");
       empty.className = "stats-empty";
       empty.textContent = "No study sessions yet — your curve will grow here after your first session.";
       container.append(empty);
       return;
     }
+
+    buildSummary(container, data, granularity);
 
     const mins = data.map(d => fmtMinutes(d.seconds));
     const yMax = Math.max(...mins, 1);
@@ -194,7 +232,6 @@
     const crossDot = el("circle", { r: 5, class: "stats-crossdot hidden" });
     svg.append(crossX, crossDot);
 
-    container.replaceChildren();
     container.append(svg);
 
     /* tooltip: an HTML div over the chart (value primary, label secondary) */

@@ -1,19 +1,21 @@
-/* Generate the repo social-preview banner (1280x640, palette PNG, < 1MB).
- * Reuses the pet sprite data from js/sprites.js and the same hand-rolled PNG
- * encoder as tools/gen-icons.js. Usage: node tools/gen-banner.js
+/* Generate the repo banner (1920x1080, palette PNG, < 1MB).
+ * Layout plan (all coordinates below are computed, not eyeballed):
+ *   - Left column  (x  120..1000): title, taglines, feature pills, URL
+ *   - Right column (x 1080..1840): app scene panel
+ * Usage: node tools/gen-banner.js
  */
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 
-/* --- load sprite data (same shim as gen-icons) --- */
+/* --- load sprite data --- */
 global.window = {};
 const spritesSrc = fs.readFileSync(path.join(__dirname, "..", "js", "sprites.js"), "utf8");
 new Function(spritesSrc)();
 const { SPRITES } = global.window.Sprites;
 
-/* --- PNG encoder (palette-based, tiny files) --- */
+/* --- PNG encoder (palette) --- */
 function crc32(buf) {
   let c, table = [];
   for (let n = 0; n < 256; n++) {
@@ -34,7 +36,7 @@ function chunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crc]);
 }
 
-/* --- 5x7 pixel font (A-Z, 0-9, a few symbols) --- */
+/* --- 5x7 pixel font --- */
 const FONT = {
   "A": ["01110","10001","10001","11111","10001","10001","10001"],
   "B": ["11110","10001","10001","11110","10001","10001","11110"],
@@ -73,36 +75,38 @@ const FONT = {
   "8": ["01110","10001","10001","01110","10001","10001","01110"],
   "9": ["01110","10001","10001","01111","00001","00001","01110"],
   "!": ["00100","00100","00100","00100","00100","00000","00100"],
-  "·": ["00000","00000","00000","00100","00000","00000","00000"],
+  ",": ["00000","00000","00000","00000","00100","00100","01000"],
   "-": ["00000","00000","00000","11111","00000","00000","00000"],
   ":": ["00000","00100","00000","00000","00000","00100","00000"],
+  "/": ["00001","00010","00010","00100","01000","01000","10000"],
+  ".": ["00000","00000","00000","00000","00000","00000","00100"],
   " ": ["00000","00000","00000","00000","00000","00000","00000"],
 };
 
-/* --- canvas: RGB palette + pixel index map --- */
-const W = 1280, H = 640;
-const palette = [];            // [r,g,b]
+/* --- canvas --- */
+const W = 1920, H = 1080;
+const palette = [];
 const palIndex = new Map();
 function pal(rgb) {
   const key = rgb.join(",");
   if (!palIndex.has(key)) { palIndex.set(key, palette.length); palette.push(rgb); }
   return palIndex.get(key);
 }
-
 const C = {
-  bg:      pal([30, 30, 46]),    // #1e1e2e
-  bgSoft:  pal([42, 42, 60]),    // #2a2a3c
-  panel:   pal([49, 49, 74]),    // #31314a
-  line:    pal([86, 86, 119]),   // #565677
-  grid:    pal([61, 61, 92]),    // #3d3d5c
-  text:    pal([232, 232, 240]), // #e8e8f0
-  dim:     pal([154, 154, 181]), // #9a9ab5
-  accent:  pal([255, 209, 102]), // #ffd166
-  green:   pal([107, 203, 119]), // #6bcb77
-  red:     pal([255, 107, 107]), // #ff6b6b
-  yellow:  pal([249, 199, 79]),  // #f9c74f
-  chart:   pal([78, 168, 222]),  // #4ea8de
-  sky:     pal([26, 26, 40]),    // scene backdrop
+  bg:      pal([30, 30, 46]),
+  bgSoft:  pal([42, 42, 60]),
+  panel:   pal([49, 49, 74]),
+  line:    pal([86, 86, 119]),
+  grid:    pal([61, 61, 92]),
+  text:    pal([232, 232, 240]),
+  dim:     pal([154, 154, 181]),
+  accent:  pal([255, 209, 102]),
+  green:   pal([107, 203, 119]),
+  red:     pal([255, 107, 107]),
+  yellow:  pal([249, 199, 79]),
+  chart:   pal([78, 168, 222]),
+  sky:     pal([26, 26, 40]),
+  shadow:  pal([15, 15, 24]),
 };
 
 const px = new Uint8Array(W * H);
@@ -115,28 +119,7 @@ function fill(x0, y0, w, h, ci) {
   }
 }
 
-/* --- helpers --- */
-function hexToRgb(hex) {
-  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-}
-
-/* draw a sprite grid (rows of chars, own palette) with transparency over ours */
-function drawSprite(rows, spritePal, x0, y0, scale) {
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r];
-    for (let c = 0; c < row.length; c++) {
-      const ch = row[c];
-      if (ch === ".") continue;
-      if (ch === "d") { fill(x0 + c * scale, y0 + r * scale, scale, scale, pal([15, 15, 24])); continue; }
-      const color = hexToRgb(spritePal[ch]);
-      if (!color) continue;
-      const ci = pal(color);
-      fill(x0 + c * scale, y0 + r * scale, scale, scale, ci);
-    }
-  }
-}
-
-/* draw text with the 5x7 font, scale = pixel size; returns width */
+/* --- text --- */
 function drawText(str, x0, y0, scale, ci) {
   let x = x0;
   for (const ch of str.toUpperCase()) {
@@ -148,143 +131,170 @@ function drawText(str, x0, y0, scale, ci) {
         }
       }
     }
-    x += 6 * scale;   // 5 wide + 1 spacing
-  }
-  return x - x0 - scale;
-}
-function textWidth(str, scale) {
-  return str.length * 6 * scale - scale;
-}
-
-/* --- background: subtle checker + dotted sky --- */
-fill(0, 0, W, H, C.bg);
-for (let y = 0; y < H; y += 40) {
-  for (let x = 0; x < W; x += 40) {
-    if (((x / 40) + (y / 40)) % 2 === 0) fill(x, y, 40, 40, C.bgSoft);
+    x += 6 * scale;
   }
 }
+function textWidth(str, scale) { return str.length * 6 * scale - scale; }
 
-/* --- right side: a mini "app scene" --- */
-const sceneX = 760, sceneY = 80, sceneW = 440, sceneH = 480;
-// scene panel
-fill(sceneX - 8, sceneY - 8, sceneW + 16, sceneH + 16, C.panel);
-fill(sceneX - 8, sceneY - 8, sceneW + 16, 4, C.line);
-fill(sceneX - 8, sceneY + sceneH + 4, sceneW + 16, 4, C.line);
-fill(sceneX - 8, sceneY - 8, 4, sceneH + 16, C.line);
-fill(sceneX + sceneW + 4, sceneY - 8, 4, sceneH + 16, C.line);
-// inner backdrop
-fill(sceneX, sceneY, sceneW, sceneH, C.sky);
-
-/* stars */
-const starPos = [[40, 30], [120, 70], [200, 20], [300, 60], [380, 30], [90, 120], [350, 110], [250, 100], [30, 200], [410, 180]];
-for (const [sx, sy] of starPos) fill(sceneX + sx, sceneY + sy, 4, 4, C.dim);
-
-/* fullness bar above the pet */
-const barX = sceneX + 40, barY = sceneY + 40, barW = sceneW - 80, barH = 24;
-fill(barX - 4, barY - 4, barW + 8, barH + 8, C.panel);
-fill(barX, barY, barW, barH, C.bg);
-// 78% fill: green blocks with 2px gaps (pixel style)
-const fillW = Math.floor(barW * 0.78);
-for (let bx = 0; bx + 10 <= fillW; bx += 12) {
-  fill(barX + bx, barY, 10, barH, C.green);
-}
-
-/* ground line */
-fill(sceneX, sceneY + sceneH - 24, sceneW, 24, C.panel);
-for (let gx = 0; gx < sceneW; gx += 12) fill(sceneX + gx, sceneY + sceneH - 24, 6, 24, C.bgSoft);
-
-/* the star of the show: Mimi the cat, happy, big */
-const cat = SPRITES.cat;
-const catGrid = cat.rows.slice();
-const patch = cat.patches.happy;
-for (const r of Object.keys(patch)) catGrid[+r] = patch[r];
-const catScale = 16;
-const catW = 16 * catScale;
-drawSprite(catGrid, cat.palette, sceneX + (sceneW - catW) / 2, sceneY + sceneH - 24 - 16 * catScale, catScale);
-
-/* friends: dog + hamster + dino peeking at the bottom corners, small */
-const small = (key, x, y, scale) => {
-  const p = SPRITES[key];
-  drawSprite(p.rows, p.palette, x, y, scale);
-};
-small("dog", sceneX + 20, sceneY + sceneH - 24 - 8 * 8, 8);
-small("hamster", sceneX + sceneW - 20 - 8 * 8, sceneY + sceneH - 24 - 8 * 8, 8);
-small("dino", sceneX + sceneW / 2 - 4 * 8, sceneY + 96, 8);
-
-/* floating pixel food (little fish bones + hearts) */
+/* --- sprites --- */
 function heart(x0, y0, s, ci) {
   fill(x0, y0, s, s, ci); fill(x0 + 2 * s, y0, s, s, ci);
   fill(x0, y0 + s, 3 * s, s, ci);
   fill(x0 + s, y0 + 2 * s, s, s, ci);
 }
-heart(sceneX + 60, sceneY + 200, 4, C.red);
-heart(sceneX + sceneW - 90, sceneY + 160, 3, C.red);
-heart(sceneX + sceneW - 60, sceneY + 240, 4, C.red);
+function hexToRgb(hex) {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+function drawSprite(rows, spritePal, x0, y0, scale) {
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c];
+      if (ch === ".") continue;
+      if (ch === "d") { fill(x0 + c * scale, y0 + r * scale, scale, scale, C.shadow); continue; }
+      const color = hexToRgb(spritePal[ch]);
+      if (!color) continue;
+      fill(x0 + c * scale, y0 + r * scale, scale, scale, pal(color));
+    }
+  }
+}
 
-/* mini line chart rising, on the scene floor */
-const chartX = sceneX + 40, chartBase = sceneY + sceneH - 40;
-const pts = [[0, 0], [70, -30], [140, -18], [210, -56], [280, -44], [350, -84]];
+/* --- collisions self-check: report any left-column overflow --- */
+const problems = [];
+function checkFits(label, x0, w, limit) {
+  if (x0 + w > limit) problems.push(`${label}: ends at ${x0 + w} > ${limit}`);
+}
+
+/* ================= layout ================= */
+
+/* background checker */
+fill(0, 0, W, H, C.bg);
+for (let y = 0; y < H; y += 60) {
+  for (let x = 0; x < W; x += 60) {
+    if (((x / 60) + (y / 60)) % 2 === 0) fill(x, y, 60, 60, C.bgSoft);
+  }
+}
+
+/* ---------- RIGHT: app scene (x 1080..1840, y 140..940) ---------- */
+const sceneX = 1080, sceneY = 140, sceneW = 760, sceneH = 800;
+// panel frame (8px border)
+fill(sceneX - 12, sceneY - 12, sceneW + 24, sceneH + 24, C.panel);
+fill(sceneX - 12, sceneY - 12, sceneW + 24, 8, C.line);
+fill(sceneX - 12, sceneY + sceneH + 4, sceneW + 24, 8, C.line);
+fill(sceneX - 12, sceneY - 12, 8, sceneH + 24, C.line);
+fill(sceneX + sceneW + 4, sceneY - 12, 8, sceneH + 24, C.line);
+fill(sceneX, sceneY, sceneW, sceneH, C.sky);
+
+// stars
+for (const [sx, sy] of [[60, 40], [180, 90], [300, 30], [480, 70], [620, 40], [140, 180], [560, 160], [400, 120], [50, 300], [700, 280]]) {
+  fill(sceneX + sx, sceneY + sy, 6, 6, C.dim);
+}
+
+// fullness bar (top of scene)
+const barX = sceneX + 60, barY = sceneY + 60, barW = sceneW - 120, barH = 32;
+fill(barX - 6, barY - 6, barW + 12, barH + 12, C.panel);
+fill(barX, barY, barW, barH, C.bg);
+const fillW = Math.floor(barW * 0.78);
+for (let bx = 0; bx + 14 <= fillW; bx += 16) fill(barX + bx, barY, 14, barH, C.green);
+// heart indicators at right end of the track
+heart(barX + barW - 40, barY - 2, 4, C.red);
+
+// mini line chart (upper middle of scene, rising left->right)
+const chartX = sceneX + 80, chartBase = sceneY + 320;
+const pts = [[0, 0], [110, -40], [220, -24], [330, -72], [440, -56], [560, -110]];
 for (let i = 0; i < pts.length - 1; i++) {
   const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-  // stepped pixel line
-  const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / 4;
+  const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / 6;
   for (let s = 0; s <= steps; s++) {
     const t = s / steps;
-    fill(chartX + x1 + Math.round((x2 - x1) * t), chartBase + y1 + Math.round((y2 - y1) * t), 4, 4, C.chart);
+    fill(chartX + x1 + Math.round((x2 - x1) * t), chartBase + y1 + Math.round((y2 - y1) * t), 6, 6, C.chart);
   }
-  // dot markers
 }
-for (const [dx, dy] of pts) fill(chartX + dx, chartBase + dy, 4, 4, C.chart);
-// baseline
-fill(chartX - 10, chartBase + 4, 380, 4, C.grid);
+for (const [dx, dy] of pts) fill(chartX + dx, chartBase + dy, 6, 6, C.chart);
+fill(chartX - 16, chartBase + 12, 620, 6, C.grid);
 
-/* --- left side: title text --- */
-const title = "STUDYPET";
-const titleScale = 24;
-const titleW = textWidth(title, titleScale);
-const titleX = 100, titleY = 150;
-// shadow + main
-drawText(title, titleX + 8, titleY + 8, titleScale, C.bg);
-drawText(title, titleX, titleY, titleScale, C.accent);
+// ground
+const groundY = sceneY + sceneH - 100;
+fill(sceneX, groundY, sceneW, 100, C.panel);
+for (let gx = 0; gx < sceneW; gx += 18) fill(sceneX + gx, groundY, 9, 100, C.bgSoft);
 
-/* tagline */
+// star of the show: Mimi the happy cat, big (16px sprite x 22 = 352px)
+const cat = SPRITES.cat;
+const catGrid = cat.rows.slice();
+const catPatch = cat.patches.happy;
+for (const r of Object.keys(catPatch)) catGrid[+r] = catPatch[r];
+const catScale = 22;
+drawSprite(catGrid, cat.palette, sceneX + (sceneW - 16 * catScale) / 2, groundY - 16 * catScale, catScale);
+
+// friends: dog left, hamster right (8px sprite x 10 = 80px)
+drawSprite(SPRITES.dog.rows, SPRITES.dog.palette, sceneX + 70, groundY - 80, 10);
+drawSprite(SPRITES.hamster.rows, SPRITES.hamster.palette, sceneX + sceneW - 70 - 80, groundY - 80, 10);
+
+// dino floating (asleep in the sky)
+drawSprite(SPRITES.dino.rows, SPRITES.dino.palette, sceneX + sceneW - 220, sceneY + 380, 9);
+
+// floating hearts
+heart(sceneX + 120, sceneY + 240, 5, C.red);
+heart(sceneX + sceneW - 150, sceneY + 200, 4, C.red);
+heart(sceneX + sceneW - 100, sceneY + 480, 5, C.red);
+
+/* ---------- LEFT: text (x 120..1000) ---------- */
+const LEFT_X = 120;
+const LEFT_LIMIT = sceneX - 60;   // 1020
+
+// title: STUDYPET — 8 chars, scale 30 => 8*6*30-30 = 1410 too wide; scale 16 => 758. fits.
+let titleScale = 16;
+let titleW = textWidth("STUDYPET", titleScale);
+checkFits("title", LEFT_X, titleW, LEFT_LIMIT);
+const titleY = 200;
+drawText("STUDYPET", LEFT_X + 6, titleY + 6, titleScale, C.shadow);
+drawText("STUDYPET", LEFT_X, titleY, titleScale, C.accent);
+
+// tagline 1: FEED YOUR PET BY STUDYING (27 chars)
 const tag1 = "FEED YOUR PET BY STUDYING";
-drawText(tag1, titleX, titleY + titleScale * 7 + 40, 6, C.text);
-const tag2 = "SKIP A DAY - IT GOES HUNGRY";
-drawText(tag2, titleX, titleY + titleScale * 7 + 40 + 70, 6, C.dim);
+const tag1Scale = 5;
+checkFits("tagline1", LEFT_X, textWidth(tag1, tag1Scale), LEFT_LIMIT);
+drawText(tag1, LEFT_X, titleY + titleScale * 7 + 60, tag1Scale, C.text);
 
-/* feature pills row */
+// tagline 2: SKIP A DAY - IT GOES HUNGRY
+const tag2 = "SKIP A DAY, IT GOES HUNGRY";
+const tag2Scale = 5;
+checkFits("tagline2", LEFT_X, textWidth(tag2, tag2Scale), LEFT_LIMIT);
+drawText(tag2, LEFT_X, titleY + titleScale * 7 + 60 + 90, tag2Scale, C.dim);
+
+// feature pills: two rows of two (each pill max ~420 wide at scale 5)
 const pills = [
-  { icon: null, label: "TIMER", color: C.green },
-  { icon: null, label: "TASKS", color: C.yellow },
-  { icon: null, label: "REMINDERS", color: C.red },
-  { icon: null, label: "STATS", color: C.chart },
+  { label: "STUDY TIMER", color: C.green },
+  { label: "TASK BOARD", color: C.yellow },
+  { label: "REMINDERS", color: C.red },
+  { label: "STATS", color: C.chart },
 ];
-let pillX = titleX;
-const pillY = titleY + titleScale * 7 + 200;
-for (const p of pills) {
-  const w = textWidth(p.label, 5) + 40;
-  // pill box
-  fill(pillX, pillY, w, 44, C.panel);
-  fill(pillX, pillY, w, 4, C.line);
-  fill(pillX, pillY + 40, w, 4, C.line);
-  fill(pillX, pillY, 4, 44, C.line);
-  fill(pillX + w - 4, pillY, 4, 44, C.line);
-  // color dot
-  fill(pillX + 16, pillY + 18, 10, 10, p.color);
-  drawText(p.label, pillX + 36, pillY + 13, 5, C.text);
-  pillX += w + 16;
-}
+const pillRowY = [titleY + titleScale * 7 + 250, titleY + titleScale * 7 + 340];
+const pillH = 60, pillPad = 24, pillGap = 24;
+pills.forEach((p, i) => {
+  const row = Math.floor(i / 2), col = i % 2;
+  const w = textWidth(p.label, 5) + pillPad * 2 + 24;
+  const x0 = LEFT_X + col * (420 + pillGap);
+  const y0 = pillRowY[row];
+  checkFits(`pill[${i}]`, x0, w, LEFT_LIMIT);
+  fill(x0, y0, w, pillH, C.panel);
+  fill(x0, y0, w, 6, C.line);
+  fill(x0, y0 + pillH - 6, w, 6, C.line);
+  fill(x0, y0, 6, pillH, C.line);
+  fill(x0 + w - 6, y0, 6, pillH, C.line);
+  fill(x0 + pillPad, y0 + 24, 14, 14, p.color);
+  drawText(p.label, x0 + pillPad + 32, y0 + 18, 5, C.text);
+});
 
-/* url at the bottom */
+// URL at the bottom
 const url = "BLEACH257.GITHUB.IO/STUDY-PET";
-drawText(url, titleX, H - 90, 5, C.dim);
+checkFits("url", LEFT_X, textWidth(url, 5), LEFT_LIMIT);
+drawText(url, LEFT_X, H - 120, 5, C.dim);
 
-/* --- encode palette PNG --- */
-const bitDepth = 8;   // index per pixel
+/* --- encode --- */
 const raw = Buffer.alloc(H * (1 + W));
 for (let y = 0; y < H; y++) {
-  raw[y * (W + 1)] = 0;   // filter: none
+  raw[y * (W + 1)] = 0;
   for (let x = 0; x < W; x++) raw[y * (W + 1) + 1 + x] = px[y * W + x];
 }
 const plte = Buffer.concat(palette.map(c => Buffer.from(c)));
@@ -292,16 +302,16 @@ const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ihdr = Buffer.alloc(13);
 ihdr.writeUInt32BE(W, 0);
 ihdr.writeUInt32BE(H, 4);
-ihdr[8] = bitDepth;
-ihdr[9] = 3;   // color type: palette
+ihdr[8] = 8;
+ihdr[9] = 3;
 const idat = zlib.deflateSync(raw, { level: 9 });
-const png = Buffer.concat([
-  sig,
-  chunk("IHDR", ihdr),
-  chunk("PLTE", plte),
-  chunk("IDAT", idat),
-  chunk("IEND", Buffer.alloc(0)),
-]);
+const png = Buffer.concat([sig, chunk("IHDR", ihdr), chunk("PLTE", plte), chunk("IDAT", idat), chunk("IEND", Buffer.alloc(0))]);
 const out = path.join(__dirname, "..", "assets", "banner.png");
 fs.writeFileSync(out, png);
-console.log(`wrote ${out} — ${png.length} bytes (${(png.length / 1024).toFixed(1)} KB), palette ${palette.length} colors`);
+
+if (problems.length) {
+  console.error("LAYOUT PROBLEMS:");
+  for (const p of problems) console.error("  -", p);
+  process.exit(1);
+}
+console.log(`wrote ${out} — ${png.length} bytes (${(png.length / 1024).toFixed(1)} KB), ${W}x${H}, ${palette.length} colors`);

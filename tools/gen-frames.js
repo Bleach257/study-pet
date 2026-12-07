@@ -1,0 +1,592 @@
+/* Render promo-video frames (1920x1080 PNG, 30fps, ~110s) using ffmpeg's rawvideo pipe.
+ * Reuses sprites + pixel font. Scenes keyed to the music timeline:
+ *   0-8   intro: pixel paw logo + title reveal
+ *   8-24  A: app demo - pick pet, start studying
+ *   24-40 A': pet eating, fullness up, stats tiles
+ *   40-56  B: the "hunger" story - skip a day, pet gets sad
+ *   56-72  A'': tasks + countdown + reminders
+ *   72-88  C: stats charts montage
+ *   88-92  big chord: logo scene
+ *   92-110 outro: URL card + credits
+ * Usage: node tools/gen-frames.js | ffmpeg -y -f rawvideo -pix_fmt rgb24 -s 1920x1080 -r 30 -i - ...
+ */
+"use strict";
+const fs = require("fs");
+const path = require("path");
+
+/* --- sprite data --- */
+global.window = {};
+new Function(fs.readFileSync(path.join(__dirname, "..", "js", "sprites.js"), "utf8"))();
+const { SPRITES } = global.window.Sprites;
+
+/* --- pixel font --- */
+const FONT = JSON.parse(fs.readFileSync(path.join(__dirname, "font.json"), "utf8"));
+
+/* --- canvas --- */
+const W = 1920, H = 1080;
+const FPS = 30;
+const DUR = 110;
+const TOTAL = DUR * FPS;
+
+const C = {
+  bg: [30, 30, 46], bgSoft: [42, 42, 60], panel: [49, 49, 74], line: [86, 86, 119],
+  grid: [61, 61, 92], text: [232, 232, 240], dim: [154, 154, 181], accent: [255, 209, 102],
+  green: [107, 203, 119], red: [255, 107, 107], yellow: [249, 199, 79], chart: [78, 168, 222],
+  sky: [26, 26, 40], shadow: [15, 15, 24], white: [255, 255, 255],
+};
+
+const frame = new Uint8Array(W * H * 3);
+function fill(x0, y0, w, h, color) {
+  const [r, g, b] = color;
+  for (let y = y0; y < y0 + h; y++) {
+    if (y < 0 || y >= H) continue;
+    for (let x = x0; x < x0 + w; x++) {
+      if (x < 0 || x >= W) continue;
+      const i = (y * W + x) * 3;
+      frame[i] = r; frame[i + 1] = g; frame[i + 2] = b;
+    }
+  }
+}
+function hexToRgb(hex) {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+function drawSprite(rows, spritePal, x0, y0, scale) {
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const ch = rows[r][c];
+      if (ch === ".") continue;
+      const hex = ch === "d" ? null : spritePal[ch];
+      if (ch !== "d" && !hex) continue;
+      const color = ch === "d" ? C.shadow : hexToRgb(hex);
+      fill(x0 + c * scale, y0 + r * scale, scale, scale, color);
+    }
+  }
+}
+function drawText(str, x0, y0, scale, color) {
+  let x = x0;
+  for (const chRaw of str.toUpperCase()) {
+    const glyph = FONT[chRaw];
+    if (glyph) {
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < 5; c++) {
+          if (glyph[r][c] === "1") fill(x + c * scale, y0 + r * scale, scale, scale, color);
+        }
+      }
+    }
+    x += 6 * scale;
+  }
+}
+function textWidth(str, scale) { return str.length * 6 * scale - scale; }
+function drawTextCenter(str, y, scale, color, cx = W / 2) {
+  drawText(str, Math.round(cx - textWidth(str, scale) / 2), Math.round(y), scale, color);
+}
+function heart(x0, y0, s, color) {
+  fill(x0, y0, s, s, color); fill(x0 + 2 * s, y0, s, s, color);
+  fill(x0, y0 + s, 3 * s, s, color);
+  fill(x0 + s, y0 + 2 * s, s, s, color);
+}
+
+/* --- helpers --- */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+/* 0..1 in/out easing */
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const easeIn = t => t * t * t;
+/* beat pulse: 120BPM -> beat = 0.5s */
+const BEAT = 0.5;
+function beatPulse(t, strength = 1) {
+  const phase = (t % BEAT) / BEAT;
+  return 1 + strength * 0.06 * Math.exp(-phase * 6);
+}
+
+/* --- background: checker via precomputed row templates + set() copies --- */
+const cell = 60;
+const ROWS_N = Math.ceil(H / cell);
+/* two full-width template rows (parity 0 / 1) as 3-byte-expanded buffers */
+function buildRowTemplate(parity) {
+  const tpl = new Uint8Array(W * 3);
+  const b0 = C.bg, b1 = C.bgSoft;
+  for (let c = 0; c * cell < W; c++) {
+    const useSoft = (((c + parity) % 2) + 2) % 2 === 0;
+    const buf = useSoft ? b1 : b0;
+    const x0 = c * cell, x1 = Math.min(x0 + cell, W);
+    for (let x = x0; x < x1; x++) {
+      const i = x * 3;
+      tpl[i] = buf[0]; tpl[i + 1] = buf[1]; tpl[i + 2] = buf[2];
+    }
+  }
+  return tpl;
+}
+const TPL = [buildRowTemplate(0), buildRowTemplate(1)];
+
+function bg(scrollPx = 0) {
+  const scrollCells = Math.floor(scrollPx / cell);
+  const frac = scrollPx % cell;
+  // build the two scrolled variants of each template once per call
+  const shifted = [new Uint8Array(W * 3), new Uint8Array(W * 3)];
+  for (let p = 0; p < 2; p++) {
+    // scroll by frac pixels: fill left gap with edge color, copy rest
+    const tpl = TPL[p];
+    const sh = shifted[p];
+    if (frac === 0) sh.set(tpl);
+    else {
+      // take from tpl starting at frac, wrap around
+      sh.set(tpl.subarray(frac * 3), 0);
+      sh.set(tpl.subarray(0, frac * 3), (W - frac) * 3);
+    }
+  }
+  for (let r = 0; r < ROWS_N; r++) {
+    const parity = (((r + scrollCells) % 2) + 2) % 2;
+    const tpl = shifted[parity];
+    const y0 = r * cell, y1 = Math.min(y0 + cell, H);
+    for (let y = y0; y < y1; y++) {
+      frame.set(tpl, y * W * 3);
+    }
+  }
+}
+
+/* vignette-ish corner stars */
+function stars(t, scroll = 0) {
+  const pts = [[80, 90], [300, 160], [520, 60], [760, 130], [1000, 80], [1240, 150], [1480, 70], [1720, 120], [180, 850], [1700, 880], [420, 950], [1500, 960]];
+  for (let i = 0; i < pts.length; i++) {
+    const tw = 0.5 + 0.5 * Math.sin(t * 2 + i * 1.7);
+    const s = tw > 0.6 ? 6 : 4;
+    fill(pts[i][0], pts[i][1], s, s, C.dim);
+  }
+}
+
+/* ================= SCENES ================= */
+
+function sceneIntro(t) {
+  // 0-8s: black -> title with paw, letters pop in one by one
+  bg(t * 4);
+  stars(t);
+  const title = "STUDYPET";
+  // letters appear on beats 4-7.5 (t 2-3.75s), each 0.22s apart
+  const titleScale = 20;
+  const totalW = textWidth(title, titleScale);
+  let x = W / 2 - totalW / 2;
+  for (let i = 0; i < title.length; i++) {
+    const appear = 2.0 + i * 0.22;
+    const p = clamp((t - appear) / 0.18, 0, 1);
+    if (p <= 0) { x += 6 * titleScale; continue; }
+    const pop = easeOut(p);
+    const scale = Math.round(titleScale * (0.6 + 0.4 * pop));
+    const dy = Math.round((1 - pop) * 60);
+    const glyph = title[i];
+    const gw = 5 * titleScale;
+    // draw scaled glyph centered in its slot
+    const gs = FONT[glyph];
+    if (gs) {
+      const gy = 300 + dy;
+      for (let r = 0; r < 7; r++) {
+        for (let c2 = 0; c2 < 5; c2++) {
+          if (gs[r][c2] === "1") {
+            fill(x + c2 * titleScale, gy + r * titleScale, titleScale, titleScale, C.accent);
+          }
+        }
+      }
+    }
+    x += 6 * titleScale;
+  }
+  // subtitle fades in at 4.5s
+  if (t > 4.5) {
+    const p = clamp((t - 4.5) / 0.5, 0, 1);
+    drawTextCenter("A PIXEL PET STUDY COMPANION", 480, 7, p > 0.5 ? C.text : C.dim);
+  }
+  // cat walks in from left at 5.5s
+  if (t > 5.5) {
+    const p = clamp((t - 5.5) / 2.0, 0, 1);
+    const px = lerp(-200, W / 2 - 160, easeOut(p));
+    const bounce = Math.abs(Math.sin(t * 6)) * 14 * (1 - p * 0.5);
+    drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, Math.round(px), Math.round(640 - bounce), 20);
+  }
+}
+
+/* app frame helper: draws a browser-like window */
+function appWindow(x, y, w, h) {
+  fill(x - 10, y - 10, w + 20, h + 20, C.panel);
+  fill(x - 10, y - 10, w + 20, 8, C.line);
+  fill(x - 10, y + h + 2, w + 20, 8, C.line);
+  fill(x - 10, y - 10, 8, h + 20, C.line);
+  fill(x + w + 2, y - 10, 8, h + 20, C.line);
+  fill(x, y, w, h, C.sky);
+  // traffic-light dots
+  fill(x + 16, y - 2, 14, 14, C.red);
+  fill(x + 40, y - 2, 14, 14, C.yellow);
+  fill(x + 64, y - 2, 14, 14, C.green);
+}
+
+function scenePick(t) {
+  // 8-24: demo pick pet + start studying
+  bg(t * 6);
+  stars(t);
+  const winX = 360, winY = 120, winW = 1200, winH = 760;
+  appWindow(winX, winY, winW, winH);
+
+  // "Choose your pet" modal pops in 8-12s
+  if (t < 13) {
+    const p = clamp((t - 8.5) / 0.4, 0, 1);
+    const s = lerp(0.7, 1, easeOut(p));
+    const mw = 900 * s, mh = 420 * s;
+    const mx = W / 2 - mw / 2, my = 300;
+    fill(mx, my, mw, mh, C.panel);
+    fill(mx, my, mw, 8, C.line); fill(mx, my + mh - 8, mw, 8, C.line);
+    fill(mx, my, 8, mh, C.line); fill(mx + mw - 8, my, 8, mh, C.line);
+    if (p > 0.8) {
+      drawTextCenter("CHOOSE YOUR PET", my + 40, 10, C.accent, W / 2);
+      // 4 pet cards, highlight cycles
+      const pets = ["cat", "dog", "hamster", "dino"];
+      const selected = Math.min(3, Math.floor((t - 10) / 0.7));
+      pets.forEach((key, i) => {
+        const cw = 190, gap = 20;
+        const cx0 = W / 2 - (4 * cw + 3 * gap) / 2 + i * (cw + gap);
+        const cy0 = my + 100;
+        const isSel = i === selected;
+        fill(cx0, cy0, cw, 220, isSel ? C.bg : C.sky);
+        const bcol = isSel ? C.accent : C.line;
+        fill(cx0, cy0, cw, 6, bcol); fill(cx0, cy0 + 214, cw, 6, bcol);
+        fill(cx0, cy0, 6, 220, bcol); fill(cx0 + cw - 6, cy0, 6, 220, bcol);
+        const spr = SPRITES[key];
+        const sprScale = isSel ? 11 : 10;
+        drawSprite(spr.rows, spr.palette, cx0 + (cw - 16 * sprScale) / 2, cy0 + 40 + (isSel ? -6 : 0), sprScale);
+        drawText(spr.name.toUpperCase(), Math.round(cx0 + (cw - textWidth(spr.name.toUpperCase(), 5)) / 2), cy0 + 220 - 70, 5, isSel ? C.accent : C.dim);
+      });
+    }
+  } else {
+    // 13-24: main app screen, pet center, start studying at 15s
+    const petScale = 26;
+    const px = winX + 260 - 16 * petScale / 2, py = winY + 160;
+    // fullness bar fills after start
+    const started = t > 15;
+    fill(winX + 40, winY + 60, 440, 28, C.bg);
+    const frac = started ? clamp((t - 15) / 6, 0, 1) * 0.75 + 0.2 : 0.2;
+    for (let bx = 0; bx + 12 <= 440 * frac; bx += 14) fill(winX + 40 + bx, winY + 60, 12, 28, C.green);
+
+    const spr = SPRITES.cat;
+    const state = started ? "happy" : "normal";
+    const grid = spr.rows.slice();
+    const patch = spr.patches[state] || {};
+    for (const r of Object.keys(patch)) grid[+r] = patch[r];
+    const bounce = started ? Math.abs(Math.sin(t * 5)) * 12 : 0;
+    drawSprite(grid, spr.palette, px, py - bounce, petScale);
+
+    // start button pulses; pressed at 15s
+    const bw = 360, bh = 90;
+    const bx = winX + 40, by = winY + 560;
+    const press = started ? clamp((t - 15) / 0.15, 0, 1) : 0;
+    const pcol = started ? C.red : C.green;
+    fill(bx, by + press * 8, bw, bh, C.bg);
+    fill(bx, by + press * 8, bw, 8, pcol); fill(bx, by + bh - 8 + press * 8, bw, 8, pcol);
+    fill(bx, by + press * 8, 8, bh, pcol); fill(bx + bw - 8, by + press * 8, 8, bh, pcol);
+    const label = started ? "STOP STUDYING" : "START STUDYING";
+    drawText(label, Math.round(bx + (bw - textWidth(label, 8)) / 2), Math.round(by + 34 + press * 8), 8, C.text);
+
+    // timer counts from 15s
+    if (started) {
+      const el = t - 15;
+      const mm = String(Math.floor(el / 60)).padStart(2, "0");
+      const ss = String(Math.floor(el % 60)).padStart(2, "0");
+      drawTextCenter(mm + ":" + ss, winY + 420, 16, C.accent, winX + 260);
+    }
+
+    // right side: food particles fall while studying
+    if (started) {
+      for (let i = 0; i < 5; i++) {
+        const seed = i * 0.37 + Math.floor(t * 2) * 0.11;
+        const fx = winX + 540 + (i * 97) % 160;
+        const fy = winY + 100 + ((t * 120 + i * 173) % 480);
+        drawSprite(SPRITES.cat.food.rows, SPRITES.cat.food.palette, fx, Math.round(fy), 4);
+      }
+    }
+
+    // caption
+    const cap = started ? "STUDY = FOOD" : "PICK A PET";
+    drawTextCenter(cap, winY + winH + 60, 9, C.accent);
+  }
+}
+
+function sceneStats(t) {
+  // 24-40: stats tiles + growing line chart
+  bg(t * 8);
+  stars(t);
+  const winX = 360, winY = 140, winW = 1200, winH = 700;
+  appWindow(winX, winY, winW, winH);
+  drawTextCenter("STUDY STATS", winY + 40, 12, C.accent);
+
+  // 3 tiles
+  const tiles = [
+    { label: "TOTAL", val: "5H 0M" },
+    { label: "AVERAGE PER DAY", val: "1H 15M" },
+    { label: "BEST DAY", val: "2H 0M" },
+  ];
+  tiles.forEach((tile, i) => {
+    const p = clamp((t - 24.5 - i * 0.4) / 0.35, 0, 1);
+    if (p <= 0) return;
+    const pop = easeOut(p);
+    const tw = 340 * pop, th = 150 * pop;
+    const tx = winX + 60 + i * 380 + (340 - tw) / 2;
+    const ty = winY + 120 + (150 - th) / 2;
+    fill(tx, ty, tw, th, C.bgSoft);
+    if (p > 0.9) {
+      drawText(tile.label, Math.round(winX + 60 + i * 380 + 20), winY + 140, 5, C.dim);
+      drawText(tile.val, Math.round(winX + 60 + i * 380 + 20), winY + 190, 12, C.text);
+    }
+  });
+
+  // line chart draws itself 27-34s
+  const cx0 = winX + 60, cy0 = winY + 340, cw = 1080, ch = 280;
+  fill(cx0, cy0, cw, ch, C.sky);
+  for (let gy = 0; gy <= ch; gy += 70) fill(cx0, cy0 + gy, cw, 3, C.grid);
+  const pts = [[0, 0.85], [0.14, 0.55], [0.28, 0.68], [0.42, 0.35], [0.56, 0.5], [0.7, 0.22], [0.84, 0.3], [1, 0.05]];
+  const drawP = clamp((t - 27) / 6, 0, 1);
+  const nSeg = (pts.length - 1) * drawP;
+  for (let i = 0; i < Math.floor(nSeg); i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const steps = 30;
+    for (let s = 0; s <= steps; s++) {
+      const p = s / steps;
+      fill(Math.round(cx0 + lerp(x1, x2, p) * cw), Math.round(cy0 + lerp(y1, y2, p) * ch), 8, 8, C.chart);
+    }
+  }
+  // dots
+  for (let i = 0; i <= Math.floor(nSeg) && i < pts.length; i++) {
+    fill(Math.round(cx0 + pts[i][0] * cw) - 2, Math.round(cy0 + pts[i][1] * ch) - 2, 12, 12, C.chart);
+    fill(Math.round(cx0 + pts[i][0] * cw), Math.round(cy0 + pts[i][1] * ch), 8, 8, C.sky);
+  }
+
+  // pet celebrating at bottom right
+  if (t > 30) {
+    const bounce = Math.abs(Math.sin(t * 4)) * 16;
+    drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, winX + winW - 220, Math.round(winY + winH - 210 - bounce), 12);
+  }
+
+  drawTextCenter("EVERY MINUTE COUNTS", winY + winH + 60, 9, C.accent);
+}
+
+function sceneHunger(t) {
+  // 40-56: the sad story - day passes, pet gets hungry
+  bg(t * 2);   // slower scroll
+  stars(t, 0);
+  const winX = 360, winY = 140, winW = 1200, winH = 700;
+  appWindow(winX, winY, winW, winH);
+
+  // day/night cycle: sky darkens 40-48
+  const dayP = clamp((t - 40) / 8, 0, 1);
+  // moon/sun
+  const sunX = lerp(300, 1600, dayP);
+  fill(Math.round(sunX), winY + 80, 50, 50, dayP > 0.5 ? C.dim : C.accent);
+
+  // fullness drops 48-52
+  const hunger = clamp((t - 48) / 4, 0, 1);
+  const frac = 0.9 - hunger * 0.75;
+  fill(winX + 40, winY + 60, 600, 28, C.bg);
+  for (let bx = 0; bx + 12 <= 600 * frac; bx += 14) {
+    fill(winX + 40 + bx, winY + 60, 12, 28, hunger > 0.7 ? C.red : C.yellow);
+  }
+
+  // pet mood follows
+  const spr = SPRITES.cat;
+  let state = "normal";
+  if (hunger > 0.75) state = "starving";
+  else if (hunger > 0.45) state = "hungry";
+  const grid = spr.rows.slice();
+  const patch = spr.patches[state] || {};
+  for (const r of Object.keys(patch)) grid[+r] = patch[r];
+  const droop = hunger * 40;
+  drawSprite(grid, spr.palette, winX + 200, winY + 200 + Math.round(droop), 26);
+
+  // Zzz / sweat marks
+  if (hunger > 0.4) {
+    const blink = Math.sin(t * 3) > 0;
+    if (blink) {
+      drawText("...", winX + 560, winY + 220, 12, C.dim);
+    }
+  }
+
+  // calendar page flipping
+  const calX = winX + 700, calY = winY + 150;
+  fill(calX, calY, 320, 300, C.bgSoft);
+  fill(calX, calY, 320, 8, C.line); fill(calX, calY + 292, 320, 8, C.line);
+  drawText("DAY", Math.round(calX + (320 - textWidth("DAY", 8)) / 2), calY + 40, 8, C.dim);
+  const dayN = 1 + Math.floor(clamp((t - 41) / 12, 0, 1) * 3);
+  drawText(String(dayN), Math.round(calX + (320 - textWidth(String(dayN), 30)) / 2), calY + 100, 30, C.text);
+
+  // captions by phase
+  let cap;
+  if (t < 44) cap = "YOU SKIP A DAY...";
+  else if (t < 52) cap = "YOUR PET GETS HUNGRY";
+  else cap = "REAL TIME DECAY - NO MERCY";
+  drawTextCenter(cap, winY + winH + 60, 9, hunger > 0.5 ? C.red : C.accent);
+}
+
+function sceneTasks(t) {
+  // 56-72: task board, countdown, reminder notification
+  bg(t * 6);
+  stars(t);
+  const winX = 360, winY = 120, winW = 1200, winH = 760;
+  appWindow(winX, winY, winW, winH);
+  drawTextCenter("TASKS", winY + 40, 12, C.accent);
+
+  // task cards pop in
+  const tasks = [
+    { title: "SUBMIT ESSAY DRAFT", due: "DUE IN 5H", color: C.red },
+    { title: "MATH HOMEWORK", due: "DUE IN 31H", color: C.yellow },
+    { title: "READ PAPER", due: "DUE IN 3D", color: C.green },
+  ];
+  tasks.forEach((task, i) => {
+    const p = clamp((t - 56.5 - i * 0.35) / 0.3, 0, 1);
+    if (p <= 0) return;
+    const slide = (1 - easeOut(p)) * 300;
+    const ty = winY + 120 + i * 140;
+    const tx = winX + 60;
+    fill(tx, ty, 1080, 110, C.bgSoft);
+    fill(tx, ty, 14, 110, task.color);
+    if (p > 0.9) {
+      drawText(task.title, tx + 50, ty + 20, 7, C.text);
+      drawText(task.due, tx + 50, ty + 64, 6, task.color);
+      // checkbox
+      fill(tx + 940, ty + 30, 50, 50, C.bg);
+      fill(tx + 946, ty + 36, 38, 38, C.sky);
+    }
+  });
+
+  // notification slides in at 62s
+  if (t > 62) {
+    const p = clamp((t - 62) / 0.4, 0, 1);
+    const nx = lerp(W, W - 760, easeOut(p));
+    const ny = 120;
+    fill(nx, ny, 740, 160, C.panel);
+    fill(nx, ny, 740, 8, C.red);
+    drawText("24H REMINDER!", nx + 40, ny + 30, 8, C.red);
+    drawText("SUBMIT ESSAY DRAFT", nx + 40, ny + 80, 6, C.text);
+    drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, nx + 560, ny + 40, 7);
+  }
+
+  // first task gets checked off at 66s
+  if (t > 66) {
+    const p = clamp((t - 66) / 0.25, 0, 1);
+    const ty = winY + 120;
+    const tx = winX + 60;
+    if (p > 0.5) {
+      drawText("V", tx + 950, ty + 34, 8, C.green);
+      drawText("DONE", tx + 300, ty + 40, 7, C.dim);
+    }
+  }
+
+  drawTextCenter("NEVER MISS A DEADLINE", winY + winH + 60, 9, C.accent);
+}
+
+function sceneCharts(t) {
+  // 72-88: montage - week/month charts, streak, rapid beats
+  bg(t * 12);   // fast scroll for climax
+  const phase = Math.floor((t - 72) / 4) % 4;
+
+  if (phase === 0 || phase === 2) {
+    // bar chart week view
+    drawTextCenter("WEEKLY VIEW", 160, 10, C.accent);
+    const bars = [0.4, 0.7, 0.5, 0.9, 0.65, 0.3, 0.55];
+    const labels = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+    bars.forEach((v, i) => {
+      const grow = clamp((t - 72 - phase * 4 - i * 0.08) / 0.3, 0, 1);
+      const bw = 120, gap = 60;
+      const bx = W / 2 - (7 * bw + 6 * gap) / 2 + i * (bw + gap);
+      const bh = Math.round(600 * v * easeOut(grow));
+      fill(bx, 880 - bh, bw, bh, i === 3 ? C.accent : C.chart);
+      drawText(labels[i], bx + 20, 900, 5, C.dim);
+    });
+  } else if (phase === 1) {
+    // streak counter
+    drawTextCenter("STREAK", 200, 12, C.dim);
+    const days = Math.floor(clamp((t - 76) * 12, 0, 30));
+    const s = String(days);
+    drawTextCenter(s, 340, 40, C.accent);
+    drawTextCenter("DAYS IN A ROW", 700, 8, C.text);
+    // fire icons row
+    for (let i = 0; i < Math.min(10, Math.floor(days / 3)); i++) {
+      fill(660 + i * 64, 800, 40, 40, C.red);
+      fill(668 + i * 64, 812, 24, 16, C.yellow);
+    }
+  } else {
+    // all four pets parade
+    drawTextCenter("FOUR FRIENDS TO CHOOSE", 160, 10, C.accent);
+    const pets = ["cat", "dog", "hamster", "dino"];
+    pets.forEach((key, i) => {
+      const bounce = Math.abs(Math.sin(t * 4 + i)) * 24;
+      const spr = SPRITES[key];
+      const px = W / 2 - (4 * 300) / 2 + i * 300;
+      drawSprite(spr.rows, spr.palette, px, Math.round(560 - bounce), 17);
+      drawText(spr.name.toUpperCase(), px + 20, 880, 7, C.text);
+    });
+  }
+}
+
+function sceneLogo(t) {
+  // 88-92: big chord - logo slam
+  bg(0);
+  stars(t);
+  // zoom-in slam
+  const p = clamp((t - 88) / 0.3, 0, 1);
+  const scale = Math.round(lerp(8, 20, easeOut(p)));
+  const titleScale = scale;
+  const totalW = textWidth("STUDYPET", titleScale);
+  let x = W / 2 - totalW / 2;
+  for (const glyph of "STUDYPET") {
+    const g = FONT[glyph];
+    if (g) for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) {
+      if (g[r][c] === "1") fill(x + c * titleScale, 400 + r * titleScale, titleScale, titleScale, C.accent);
+    }
+    x += 6 * titleScale;
+  }
+  // cat + friends lineup
+  const pets = ["cat", "dog", "hamster", "dino"];
+  pets.forEach((key, i) => {
+    const spr = SPRITES[key];
+    drawSprite(spr.rows, spr.palette, W / 2 - 2 * 220 + i * 220 - 16 * 6, 720, 12);
+  });
+  drawTextCenter("STUDY TOGETHER", 640, 10, C.text);
+}
+
+function sceneOutro(t) {
+  // 92-110: URL card + credits
+  bg(t * 1);
+  stars(t);
+  const pulse = beatPulse(t, 1.4);
+  const scale = Math.round(9 * pulse);
+  drawTextCenter("BLEACH257.GITHUB.IO/STUDY-PET", 400, scale, C.accent);
+  drawTextCenter("FREE - OPEN SOURCE - NO ACCOUNT NEEDED", 560, 6, C.dim);
+  // pet waving
+  const bounce = Math.abs(Math.sin(t * 3)) * 18;
+  drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, W / 2 - 120, 660, 15);
+  // credits
+  if (t > 96) {
+    drawTextCenter("MADE WITH CLAUDE CODE", 900, 6, C.dim);
+    drawTextCenter("MUSIC: PURE-NODE CHIPTUNE", 950, 6, C.dim);
+  }
+  if (t > 100) {
+    drawTextCenter("YOUR PET IS WAITING...", 1020, 8, C.text);
+  }
+}
+
+/* ================= main loop ================= */
+process.stderr.write("rendering " + TOTAL + " frames...\n");
+let lastPct = -1;
+for (let f = 0; f < TOTAL; f++) {
+  const t = f / FPS;
+  if (t < 8) sceneIntro(t);
+  else if (t < 24) scenePick(t);
+  else if (t < 40) sceneStats(t);
+  else if (t < 56) sceneHunger(t);
+  else if (t < 72) sceneTasks(t);
+  else if (t < 88) sceneCharts(t);
+  else if (t < 92) sceneLogo(t);
+  else sceneOutro(t);
+
+  process.stdout.write(Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength));
+  const pct = Math.floor(f / TOTAL * 100);
+  if (pct !== lastPct && pct % 10 === 0) {
+    process.stderr.write(pct + "%\n");
+    lastPct = pct;
+  }
+}
+process.stderr.write("done\n");

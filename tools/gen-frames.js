@@ -300,10 +300,13 @@ function appWindow(x, y, w, h) {
   fill(x - 10, y - 10, 8, h + 20, C.line);
   fill(x + w + 2, y - 10, 8, h + 20, C.line);
   fill(x, y, w, h, C.sky);
-  // traffic-light dots
-  fill(x + 16, y - 2, 14, 14, C.red);
-  fill(x + 40, y - 2, 14, 14, C.yellow);
-  fill(x + 64, y - 2, 14, 14, C.green);
+  // title strip (calm, recessive — replaces the loud traffic lights)
+  fill(x, y, w, 44, C.bg);
+  fill(x, y + 44, w, 4, C.line);
+  // small muted window dots inside the strip
+  fill(x + 20, y + 18, 10, 10, C.line);
+  fill(x + 40, y + 18, 10, 10, C.line);
+  fill(x + 60, y + 18, 10, 10, C.line);
 }
 
 function scenePick(t) {

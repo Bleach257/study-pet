@@ -1,11 +1,11 @@
-/* 主控制器：串联宠物、计时、任务、提醒、UI */
+/* Main controller: wires together pet, timer, tasks, reminders, and UI */
 (function () {
   "use strict";
 
   const $ = id => document.getElementById(id);
   const nowSec = () => Math.floor(Date.now() / 1000);
 
-  /* ---------- 全局状态 ---------- */
+  /* ---------- Global state ---------- */
   const data = Storage.load();
 
   /* ---------- Toast ---------- */
@@ -18,12 +18,12 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), ms);
   }
 
-  /* ---------- 宠物渲染 ---------- */
+  /* ---------- Pet rendering ---------- */
   const petCanvas = $("pet-canvas");
   const petCtx = petCanvas.getContext("2d");
-  const SCALE = 10;   // 16px 精灵放大 10 倍 = 160px 画布
+  const SCALE = 10;   // 16px sprite scaled 10x = 160px canvas
 
-  // 食物粒子（学习中在宠物旁边漂浮）
+  // food particles (drift beside the pet while studying)
   const foods = [];   // { x, y, vy, life }
 
   function spawnFood() {
@@ -56,7 +56,7 @@
   function renderPet() {
     if (!data.pet.type) return;
     petCtx.clearRect(0, 0, petCanvas.width, petCanvas.height);
-    // 地面阴影
+    // ground shadow
     petCtx.fillStyle = "rgba(0,0,0,0.25)";
     petCtx.fillRect(20, petCanvas.height - 16, petCanvas.width - 40, 8);
     Sprites.drawPet(petCtx, data.pet.type, Pet.spriteFor(data.pet.fullness), SCALE);
@@ -75,17 +75,17 @@
     requestAnimationFrame(petAnimLoop);
   }
 
-  /* ---------- 顶栏小宠物 ---------- */
+  /* ---------- Tiny pet in the top bar ---------- */
   const brandCanvas = $("brand-pet");
   function renderBrandPet() {
     if (!data.pet.type || !brandCanvas) return;
     const ctx = brandCanvas.getContext("2d");
     ctx.clearRect(0, 0, 32, 32);
-    // 32px 画布画 16px 精灵：scale 2
+    // 16px sprite on a 32px canvas: scale 2
     Sprites.drawPet(ctx, data.pet.type, Pet.spriteFor(data.pet.fullness), 2);
   }
 
-  /* ---------- 饱食度 UI ---------- */
+  /* ---------- Fullness UI ---------- */
   function renderFullness() {
     const v = Math.round(data.pet.fullness);
     $("fullness-num").textContent = v;
@@ -95,28 +95,28 @@
     $("pet-mood").textContent = Pet.moodLabel(data.pet.fullness);
   }
 
-  /* ---------- 统计 UI ---------- */
+  /* ---------- Stats UI ---------- */
   function renderStats() {
-    const mins = s => `${Math.round(s / 60)} 分钟`;
+    const mins = s => `${Math.round(s / 60)} min`;
     $("stat-today").textContent = mins(Timer.todaySeconds(data.sessions));
     $("stat-week").textContent = mins(Timer.weekSeconds(data.sessions));
-    $("stat-streak").textContent = `${Timer.streakDays(data.sessions, data.activeSession)} 天`;
+    $("stat-streak").textContent = `${Timer.streakDays(data.sessions, data.activeSession)} ${Timer.streakDays(data.sessions, data.activeSession) === 1 ? "day" : "days"}`;
   }
 
-  /* ---------- 计时器 UI ---------- */
+  /* ---------- Timer UI ---------- */
   function renderTimer(seconds) {
     $("timer-display").textContent = Timer.fmt(seconds);
   }
 
   function setStudyButtonState(running) {
     const btn = $("btn-study");
-    btn.textContent = running ? "■ 结束学习" : "▶ 开始学习";
+    btn.textContent = running ? "■ Stop Studying" : "▶ Start Studying";
     btn.classList.toggle("btn-stop", running);
     btn.classList.toggle("btn-start", !running);
     document.body.classList.toggle("studying", running);
   }
 
-  /* ---------- 任务 UI ---------- */
+  /* ---------- Task UI ---------- */
   function taskLi(t) {
     const li = document.createElement("li");
     li.className = `task-item prio-${t.prio}${t.done ? " done-item" : ""}`;
@@ -125,7 +125,7 @@
     const check = document.createElement("button");
     check.className = "check";
     check.textContent = t.done ? "✔" : "";
-    check.title = t.done ? "标记为未完成" : "完成";
+    check.title = t.done ? "Mark as not done" : "Complete";
     check.addEventListener("click", () => onToggleTask(t.id));
 
     const title = document.createElement("div");
@@ -138,11 +138,11 @@
     const urgency = Tasks.urgency(t);
     const cd = document.createElement("span");
     cd.className = `countdown ${urgency === "urgent" ? "urgent" : urgency === "warn" ? "warn" : ""}`;
-    cd.textContent = t.done ? "已完成" : `⏱ ${Tasks.fmtCountdown(left)}`;
+    cd.textContent = t.done ? "Done" : `⏱ ${Tasks.fmtCountdown(left)}`;
     const due = document.createElement("span");
     due.textContent = `📅 ${Tasks.fmtDueDisplay(t.due)}`;
     const prio = document.createElement("span");
-    prio.textContent = { high: "🔴 高", med: "🟡 中", low: "🟢 低" }[t.prio] || "🟡 中";
+    prio.textContent = { high: "🔴 High", med: "🟡 Med", low: "🟢 Low" }[t.prio] || "🟡 Med";
     meta.append(cd, due, prio);
 
     li.append(check, title, meta);
@@ -156,7 +156,7 @@
 
     const del = document.createElement("button");
     del.className = "del";
-    del.textContent = "✕ 删除";
+    del.textContent = "✕ Delete";
     del.addEventListener("click", () => onDelTask(t.id));
     li.append(del);
 
@@ -171,10 +171,10 @@
     $("done-list").replaceChildren(...done.map(taskLi));
     $("done-count").textContent = done.length;
 
-    // “为这个任务学习”下拉
+    // 'studying for' dropdown
     const sel = $("session-task-select");
     const cur = sel.value;
-    sel.replaceChildren(new Option("— 无关联任务 —", ""));
+    sel.replaceChildren(new Option("— No linked task —", ""));
     for (const t of open) {
       sel.append(new Option(t.title.length > 24 ? t.title.slice(0, 24) + "…" : t.title, t.id));
     }
@@ -185,13 +185,13 @@
 
   function onToggleTask(id) {
     const t = Tasks.toggleDone(data, id);
-    if (t && t.done) toast(`🎉 完成「${t.title}」！${data.pet.name}替你开心`);
+    if (t && t.done) toast(`🎉 Done: "${t.title}"! ${data.pet.name} is proud of you`);
     renderTasks();
   }
 
   function onDelTask(id) {
     const t = data.tasks.find(x => x.id === id);
-    if (t && confirm(`删除任务「${t.title}」？`)) {
+    if (t && confirm(`Delete task "${t.title}"?`)) {
       Tasks.remove(data, id);
       renderTasks();
     }
@@ -203,16 +203,16 @@
     const due = $("task-due").value;
     if (!title || !due) return;
     if (Tasks.parseDue(due) < nowSec()) {
-      toast("⚠️ 截止时间已在过去，仍会保存");
+      toast("⚠️ This deadline is in the past — saving anyway");
     }
     Tasks.add(data, { title, due, prio: $("task-priority").value, note: $("task-note").value });
     $("task-form").reset();
     $("task-priority").value = "med";
     renderTasks();
-    toast("✅ 任务已添加");
+    toast("✅ Task added");
   });
 
-  /* ---------- 学习开关 ---------- */
+  /* ---------- Study toggle ---------- */
   const timer = Timer.create(data, {
     onTick(sec) { renderTimer(sec); },
     onStart() {
@@ -227,7 +227,7 @@
       renderTimer(0);
       const mins = Math.round((session.end - session.start) / 60);
       const gained = Pet.feedOnSessionEnd(data, session.end - session.start);
-      toast(`🍖 学习 ${mins} 分钟，${data.pet.name}的饱食度 +${Math.round(gained)}`);
+      toast(`🍖 Studied ${mins} min — ${data.pet.name}'s fullness +${Math.round(gained)}`);
       renderFullness();
       renderStats();
       renderStatsChart();
@@ -250,15 +250,15 @@
       stopEatingAnim();
     } else {
       timer.start($("session-task-select").value || null);
-      toast(`${data.pet.name}开始吃饭啦，好好加油！`);
+      toast(`${data.pet.name} is eating — keep it up!`);
     }
   });
 
-  /* ---------- 通知按钮 ---------- */
+  /* ---------- Notification button ---------- */
   function renderNotifyBtn() {
     const btn = $("btn-notify");
     const p = Notify.permission();
-    const txt = p === "granted" ? "🔔 提醒：已开启" : p === "denied" ? "🔕 提醒：被拒绝" : "🔔 提醒：未开启";
+    const txt = p === "granted" ? "🔔 Reminders: on" : p === "denied" ? "🔕 Reminders: blocked" : "🔔 Reminders: off";
     btn.textContent = txt;
   }
 
@@ -266,22 +266,22 @@
     const p = await Notify.request();
     renderNotifyBtn();
     if (p === "granted") {
-      Notify.fire("🔔 提醒已开启", "任务截止前 48/24 小时会通知你", "welcome");
-      Notify.checkTasks(data, { petName: data.pet.name || "宠物" });
-      Notify.startPolling(data, () => data.pet.name || "宠物");
+      Notify.fire("🔔 Reminders enabled", "You'll be notified 48/24 hours before each deadline", "welcome");
+      Notify.checkTasks(data, { petName: data.pet.name || "your pet" });
+      Notify.startPolling(data, () => data.pet.name || "your pet");
     } else if (p === "denied") {
-      toast("提醒被浏览器拒绝了，可在地址栏权限设置里重新允许");
+      toast("Reminders were blocked by the browser — re-enable them via the padlock icon in the address bar");
     }
   });
 
-  /* ---------- 学习统计图表 ---------- */
+  /* ---------- Study stats chart ---------- */
   let statsGran = "day";
   const statsChart = $("stats-chart");
 
   function renderStatsChart() {
     if (!data.pet.type || !window.Stats) return;
     Stats.render(statsChart, data.sessions, data.activeSession, statsGran);
-    // 恢复表格展开状态
+    // restore the table's expanded state
     if (statsTableOpen) {
       const t = statsChart.querySelector(".stats-table");
       if (t) t.classList.remove("hidden");
@@ -307,7 +307,7 @@
     if (statsChart._toggleTable) statsChart._toggleTable();
   });
 
-  /* ---------- 宠物选择 ---------- */
+  /* ---------- Pet selection ---------- */
   function renderPicker() {
     const grid = $("picker-grid");
     grid.replaceChildren();
@@ -339,12 +339,13 @@
     renderPet();
     renderBrandPet();
     renderFullness();
-    toast(`🎉 欢迎回家，${data.pet.name}！`);
+    renderStatsChart();
+    toast(`🎉 Welcome home, ${data.pet.name}!`);
   }
 
-  /* ---------- 主循环 ---------- */
+  /* ---------- Main loop ---------- */
   function idleLoop() {
-    // 每 30 秒结算一次衰减并刷新 UI
+    // settle decay and refresh the UI every 30 seconds
     Pet.settle(data, nowSec());
     renderFullness();
     renderStats();
@@ -352,9 +353,9 @@
     setTimeout(idleLoop, 30000);
   }
 
-  /* ---------- 初始化 ---------- */
+  /* ---------- Init ---------- */
   function init() {
-    // 精灵数据自检
+    // sprite data self-check
     const problems = Sprites.validate();
     if (problems.length) console.warn("sprite problems:", problems);
 
@@ -369,7 +370,7 @@
       renderFullness();
     }
 
-    // 默认截止时间：明天此刻
+    // default due date: tomorrow, same time
     $("task-due").value = Tasks.fmtDueLocal(new Date(Date.now() + 86400000));
 
     renderStats();
@@ -377,20 +378,20 @@
     renderTasks();
     renderNotifyBtn();
 
-    // 恢复学习会话
+    // restore the study session
     if (data.activeSession) {
       timer.resume();
       renderTimer(nowSec() - data.activeSession.start);
-      toast("⏱ 已恢复正在进行的计时");
+      toast("⏱ Restored your in-progress study session");
     }
 
-    // 启动提醒轮询（若已授权）
+    // start reminder polling (if permission granted)
     if (Notify.permission() === "granted") {
-      Notify.checkTasks(data, { petName: data.pet.name || "宠物" });
-      Notify.startPolling(data, () => data.pet.name || "宠物");
+      Notify.checkTasks(data, { petName: data.pet.name || "your pet" });
+      Notify.startPolling(data, () => data.pet.name || "your pet");
     }
 
-    // 注册 Service Worker
+    // register the Service Worker
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW register failed:", e));
     }

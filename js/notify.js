@@ -1,7 +1,7 @@
-/* 提醒调度：
- * 1. 页面加载即请求权限（在用户手势里请求更稳，故绑定在“提醒”按钮上）
- * 2. 每 60 秒轮询一次任务，跨过 48h / 24h 阈值时弹系统通知（每任务每档只弹一次）
- * 3. 打开页面时补发“打开期间错过”的提醒（简单版：只弹当前处于 48h/24h 窗口的任务）
+/* Reminder scheduling:
+ * 1. request permission on load (safer inside a user gesture, hence the Reminders button)
+ * 2. poll tasks every 60s; fire a system notification when a task crosses 48h / 24h (once per task per tier)
+ * 3. On page open, re-fire reminders missed while away (simple version: only tasks currently inside the 48h/24h window)
  */
 (function () {
   "use strict";
@@ -41,27 +41,27 @@
   }
 
   const PET_TITLES = {
-    cat: "喵喵饿了，也在等你",
-    dog: "旺财摇着尾巴等你",
-    hungry: "宠物饿了",
+    cat: "Mimi is hungry and waiting for you",
+    dog: "Barkley is wagging his tail for you",
+    hungry: "Your pet is hungry",
   };
 
-  /* 检查所有未完成任务，跨过阈值就通知。返回本轮新弹的通知数。 */
+  /* Check all open tasks; notify on threshold crossing. Returns notifications fired this round. */
   function checkTasks(data, { petName }) {
     if (permission() !== "granted") return 0;
     let fired = 0;
     for (const t of data.tasks) {
       if (t.done) continue;
       const left = Tasks.secondsLeft(t);
-      // 48h 档
+      // 48h tier
       if (data.settings.notify48 && !t.notified.h48 && left <= 48 * 3600 && left > 24 * 3600) {
         t.notified.h48 = true;
-        if (fire(`⏰ 还有不到 48 小时：${t.title}`, `${petName}提醒你：${Tasks.fmtCountdown(left)}后截止`, `t-${t.id}-48`)) fired++;
+        if (fire(`⏰ Under 48 hours left: ${t.title}`, `${petName} reminds you: due in ${Tasks.fmtCountdown(left)}`, `t-${t.id}-48`)) fired++;
       }
-      // 24h 档
+      // 24h tier
       if (data.settings.notify24 && !t.notified.h24 && left <= 24 * 3600 && left > 0) {
         t.notified.h24 = true;
-        if (fire(`🚨 只剩 24 小时了：${t.title}`, `${petName}着急了：${Tasks.fmtCountdown(left)}后截止！`, `t-${t.id}-24`)) fired++;
+        if (fire(`🚨 Only 24 hours left: ${t.title}`, `${petName} is anxious: due in ${Tasks.fmtCountdown(left)}!`, `t-${t.id}-24`)) fired++;
       }
     }
     if (fired > 0) Storage.save(data);
@@ -77,7 +77,7 @@
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
-  /* ---------- Service Worker 定时通知（页面关闭后浏览器仍开） ---------- */
+  /* ---------- Service Worker timed notifications (page closed, browser still running) ---------- */
   async function scheduleSW(data) {
     if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) return;
     const upcoming = Tasks.sortOpen(data.tasks).filter(t => {
@@ -92,7 +92,7 @@
     }));
     try {
       const reg = await navigator.serviceWorker.ready;
-      const msg = { type: "schedule", tasks: upcoming, petName: (data.pet.name || "宠物") };
+      const msg = { type: "schedule", tasks: upcoming, petName: (data.pet.name || "your pet") };
       reg.active?.postMessage(msg);
       const sw = reg.active || navigator.serviceWorker.controller;
       sw.postMessage(msg);

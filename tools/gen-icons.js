@@ -1,16 +1,16 @@
-/* 生成 PWA 图标：用纯 Node 把 16x16 像素猫渲染成 PNG（不依赖 canvas 库）
- * PNG 手工编码：IHDR + IDAT(zlib) + IEND，zlib 用 Node 内置。
- * 用法：node tools/gen-icons.js
+/* Generate PWA icons: render the 16x16 pixel cat to PNG in pure Node (no canvas library)
+ * PNG hand-encoded: IHDR + IDAT(zlib) + IEND, zlib from Node builtins.
+ * Usage: node tools/gen-icons.js
  */
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 
-/* --- 加载 sprites.js 里的数据（它在浏览器里挂 window，这里做个 shim）--- */
+/* --- load the data from sprites.js (it attaches to window in the browser; shim it here)--- */
 global.window = {};
 const spritesSrc = fs.readFileSync(path.join(__dirname, "..", "js", "sprites.js"), "utf8");
-// 用 Function 求值（内容来自本仓库自己的源码文件）
+// evaluate via Function (content is this repo's own source file)
 new Function(spritesSrc)();
 const { SPRITES } = global.window.Sprites;
 
@@ -39,7 +39,7 @@ function hexToRgb(hex) {
   return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 }
 
-/* 渲染一只宠物到 size x size 的 RGBA 网格，居中放大 */
+/* render a pet into a size x size RGBA grid, centered and scaled */
 function renderPet(petKey, state, size) {
   const pet = SPRITES[petKey];
   const rows = pet.rows.slice();
@@ -49,7 +49,7 @@ function renderPet(petKey, state, size) {
   const px = Math.floor(size / 16);
   const off = Math.floor((size - px * 16) / 2);
   const grid = new Uint8Array(size * size * 4);
-  // 背景填充主题色
+  // fill the background with the theme color
   const bg = hexToRgb("#1e1e2e");
   for (let i = 0; i < size * size; i++) {
     grid[i * 4] = bg[0]; grid[i * 4 + 1] = bg[1]; grid[i * 4 + 2] = bg[2]; grid[i * 4 + 3] = 255;
@@ -85,7 +85,7 @@ function writePNG(file, grid, size) {
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8;   // bit depth
   ihdr[9] = 6;   // color type RGBA
-  // 原始像素：每行前加 filter byte 0
+  // raw pixels: each row prefixed with filter byte 0
   const raw = Buffer.alloc(size * (size * 4 + 1));
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0;
@@ -97,7 +97,7 @@ function writePNG(file, grid, size) {
   console.log("wrote", file, png.length, "bytes");
 }
 
-/* maskable 图标：留出安全边距（宠物只占中间 ~80%） */
+/* maskable icon: keep a safe margin (pet occupies only the middle ~80%) */
 function renderMaskable(petKey, size) {
   const inner = Math.floor(size * 0.8 / 16) * 16;
   const grid = new Uint8Array(size * size * 4);

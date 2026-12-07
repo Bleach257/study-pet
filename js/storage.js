@@ -1,4 +1,4 @@
-/* localStorage 读写封装：单一数据对象 + 版本号，便于迁移 */
+/* localStorage wrapper: one data object + version number, easy to migrate */
 (function () {
   "use strict";
 
@@ -7,7 +7,7 @@
   const DEFAULTS = {
     version: 1,
     pet: { type: null, name: null, fullness: 100, lastTick: null, lastStudyEnd: null },
-    activeSession: null,          // { start: epoch秒, taskId: id|null }
+    activeSession: null,          // { start: epoch seconds, taskId: id|null }
     sessions: [],                 // [{ start, end, taskId }]
     tasks: [],                    // [{ id, title, note, due: "YYYY-MM-DDTHH:mm", prio, done, doneAt, lastNotifiedLevel }]
     settings: { notify48: true, notify24: true, notified: {} },

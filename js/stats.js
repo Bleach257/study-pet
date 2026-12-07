@@ -1,8 +1,8 @@
-/* 学习统计：日/周/月聚合 + SVG 折线图 + 十字准线 tooltip + 表格视图 */
+/* Study stats: daily/weekly/monthly aggregation + SVG line chart + crosshair tooltip + table view */
 (function () {
   "use strict";
 
-  /* ---------- 聚合：sessions -> [{ label, date, seconds }] ---------- */
+  /* ---------- Aggregate: sessions -> [{ date, seconds }] ---------- */
 
   function dayKey(sec) {
     const d = new Date(sec * 1000);
@@ -13,7 +13,7 @@
     return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000);
   }
 
-  /* 桶=天：把会话按时长归入开始那天（当天 0 点对齐，最后一天含正在进行的会话） */
+  /* Bucket = day:bucket each session's duration into its start day (aligned to local midnight; the last day includes the in-progress session) */
   function byDay(sessions, activeSession) {
     const buckets = new Map();
     const add = (sec, dur) => {
@@ -29,13 +29,13 @@
     return [...buckets.values()].sort((a, b) => a.date - b.date);
   }
 
-  /* 桶=周（周一起） */
+  /* Bucket = week (weeks start Monday) */
   function byWeek(sessions, activeSession) {
     const dayBuckets = byDay(sessions, activeSession);
     const weeks = new Map();
     for (const b of dayBuckets) {
       const d = new Date(b.date * 1000);
-      const offset = (d.getDay() + 6) % 7;   // 周一=0
+      const offset = (d.getDay() + 6) % 7;   // Monday=0
       const weekStart = b.date - offset * 86400;
       const w = weeks.get(weekStart) || { date: weekStart, seconds: 0 };
       w.seconds += b.seconds;
@@ -44,7 +44,7 @@
     return [...weeks.values()].sort((a, b) => a.date - b.date);
   }
 
-  /* 桶=月 */
+  /* Bucket = month */
   function byMonth(sessions, activeSession) {
     const dayBuckets = byDay(sessions, activeSession);
     const months = new Map();
@@ -58,14 +58,14 @@
     return [...months.values()].sort((a, b) => a.date - b.date);
   }
 
-  /* 聚合入口 */
+  /* Aggregate entry point */
   function aggregate(sessions, activeSession, granularity) {
     if (granularity === "week") return byWeek(sessions, activeSession);
     if (granularity === "month") return byMonth(sessions, activeSession);
     return byDay(sessions, activeSession);
   }
 
-  /* ---------- 格式化 ---------- */
+  /* ---------- Formatting ---------- */
   const pad = n => String(n).padStart(2, "0");
 
   function fmtBucketLabel(dateSec, granularity) {
@@ -85,18 +85,18 @@
   function fmtMinutesCompact(sec) {
     const m = Math.round(sec / 60);
     if (m < 100) return String(m);
-    return m >= 10000 ? `${Math.round(m / 100) / 10}K` : `${(m / 100).toFixed(0)}百`;
+    return m >= 1000 ? `${Math.round(m / 100) / 10}K` : String(m);
   }
 
   function fmtDuration(sec) {
     const m = Math.round(sec / 60);
-    if (m < 60) return `${m} 分钟`;
-    return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+    if (m < 60) return `${m} min`;
+    return `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
-  /* ---------- SVG 折线图渲染 ---------- */
-  /* 规范要点：2px 线、8px+ 端点标记带 2px 底色环、区域淡填充 10%、
-     1px 实线网格、十字准线 + tooltip、表格视图兜底。单序列无图例。 */
+  /* ---------- SVG line chart rendering ---------- */
+  /* Spec highlights: 2px line, 8px+ point markers with a 2px surface ring, ~10% area wash,
+     1px solid grid, crosshair + tooltip, table view fallback. No legend for a single series. */
 
   const COLOR_LINE = "#4ea8de";
   const W = 640, H = 260;
@@ -120,16 +120,16 @@
     return n;
   }
 
-  /* 主渲染入口：container 是承载 div，granularity 是 day|week|month */
+  /* Main render entry: container is the host div, granularity is day|week|month */
   function render(container, sessions, activeSession, granularity) {
     const data = aggregate(sessions, activeSession, granularity);
 
-    // 空数据占位
+    // empty-data placeholder
     if (data.length === 0) {
       container.replaceChildren();
       const empty = document.createElement("p");
       empty.className = "stats-empty";
-      empty.textContent = "还没有学习记录，开始第一次学习后这里会长出你的曲线。";
+      empty.textContent = "No study sessions yet — your curve will grow here after your first session.";
       container.append(empty);
       return;
     }
@@ -146,10 +146,10 @@
 
     const svg = el("svg", {
       viewBox: `0 0 ${W} ${H}`, class: "stats-svg",
-      role: "img", "aria-label": "学习时长折线图",
+      role: "img", "aria-label": "Study duration line chart",
     });
 
-    // 网格线 + y 轴刻度
+    // gridlines + y-axis ticks
     for (const t of ticks) {
       svg.append(el("line", {
         x1: PAD.left, x2: W - PAD.right, y1: y(t), y2: y(t),
@@ -160,7 +160,7 @@
       }, t >= 100 ? fmtMinutesCompact(t * 60) : String(t)));
     }
 
-    // x 轴标签（点太多就抽稀）
+    // x-axis labels (thinned out when there are many points)
     const labelEvery = Math.max(1, Math.ceil(data.length / 8));
     data.forEach((d, i) => {
       if (i % labelEvery !== 0 && i !== data.length - 1) return;
@@ -170,26 +170,26 @@
       }, fmtBucketLabel(d.date, granularity)));
     });
 
-    // 折线
+    // the line
     const pathD = data.map((d, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(mins[i]).toFixed(1)}`).join(" ");
     svg.append(el("path", { d: pathD, class: "stats-line" }));
 
-    // 区域淡填充（单序列可用 area 强调趋势）
+    // faint area fill (emphasizes the trend for a single series)
     const areaD = data.length === 1
       ? pathD
       : `${pathD} L${x(data.length - 1).toFixed(1)},${y(0)} L${x(0).toFixed(1)},${y(0)} Z`;
     svg.append(el("path", { d: areaD, class: "stats-area" }));
-    // 让 area 在线下面：先插入再画线（上面顺序反了，调整：把 area 放到 line 前面）
-    // 注意：上面已按 line -> area 顺序 append，这里交换顺序
+    // keep the area beneath the line: insert it before the line element
+    // (the two were appended line-first above; this swaps them)
     svg.insertBefore(svg.lastChild, svg.querySelector(".stats-line"));
 
-    // 端点标记（8px，带 2px 底色环）
+    // point markers (8px with a 2px surface ring)
     data.forEach((d, i) => {
       svg.append(el("circle", { cx: x(i), cy: y(mins[i]), r: 7, class: "stats-dot-ring" }));
       svg.append(el("circle", { cx: x(i), cy: y(mins[i]), r: 4, class: "stats-dot" }));
     });
 
-    // 十字准线 + 悬停层（透明 rect 盖全图，按最近点吸附）
+    // crosshair + hover layer (transparent rect over the plot, snapping to the nearest point)
     const crossX = el("line", { y1: PAD.top, y2: H - PAD.bottom, class: "stats-crosshair hidden" });
     const crossDot = el("circle", { r: 5, class: "stats-crossdot hidden" });
     svg.append(crossX, crossDot);
@@ -197,7 +197,7 @@
     container.replaceChildren();
     container.append(svg);
 
-    /* tooltip：HTML div 覆盖在图表上（数值为主、标签为辅） */
+    /* tooltip: an HTML div over the chart (value primary, label secondary) */
     const tip = document.createElement("div");
     tip.className = "stats-tip hidden";
     container.append(tip);
@@ -221,7 +221,7 @@
       span.textContent = fmtBucketLabel(d.date, granularity);
       tip.replaceChildren(b, span);
       tip.classList.remove("hidden");
-      // 定位：跟鼠标，边界翻转
+      // position: follow the pointer, flip near edges
       const cw = container.getBoundingClientRect();
       const rel = svg.getBoundingClientRect();
       const scale = rel.width / W;
@@ -255,7 +255,7 @@
     });
     hit.addEventListener("pointerleave", hide);
 
-    /* 键盘可达：容器可聚焦，左右键移动 */
+    /* Keyboard access: the svg is focusable; arrow keys move */
     let focusIdx = data.length - 1;
     svg.setAttribute("tabindex", "0");
     svg.addEventListener("keydown", evt => {
@@ -268,14 +268,14 @@
       }
     });
 
-    /* 表格视图（toggle 由 app 层控制，这里先建好） */
+    /* Table view (toggled from the app layer; built here) */
     let table = null;
     function buildTable() {
       table = document.createElement("table");
       table.className = "stats-table hidden";
       const thead = document.createElement("thead");
       const hr = document.createElement("tr");
-      for (const h of ["时间", "学习时长"]) {
+      for (const h of ["Period", "Study time"]) {
         const th = document.createElement("th");
         th.textContent = h;
         hr.append(th);

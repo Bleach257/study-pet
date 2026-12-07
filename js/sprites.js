@@ -1,7 +1,7 @@
-/* 像素精灵数据与绘制
- * 每只宠物 = 16x16 字符网格 + 调色板。
- * 状态差异用 patches（按行号替换整行）表达，基线 rows 即 normal 状态。
- * 字符约定：'.' 透明，'d' 阴影(半透明黑)，其余查 palette。
+/* Pixel sprite data & drawing
+ * Each pet = a 16x16 character grid + a palette.
+ * Mood differences are expressed as patches (full-row replacements by row number); the base rows are the normal state.
+ * Characters: '.' transparent, 'd' shadow (semi-transparent black), anything else looks up the palette.
  */
 (function () {
   "use strict";
@@ -14,8 +14,8 @@
   const SPRITES = {
     cat: {
       key: "cat",
-      name: "喵喵",
-      desc: "傲娇但嘴馋",
+      name: "Mimi",
+      desc: "Tsundere but food-motivated",
       palette: { o: OUTLINE, f: "#f5a25b", s: "#d9813f", p: PINK, w: WHITE, k: INK },
       rows: [
         ".oo..........oo.",
@@ -57,8 +57,8 @@
 
     dog: {
       key: "dog",
-      name: "旺财",
-      desc: "永远想陪你学",
+      name: "Barkley",
+      desc: "Always wants to study with you",
       palette: { o: OUTLINE, f: "#c68a4b", s: "#8a5a2b", p: PINK, w: WHITE, k: INK },
       rows: [
         "................",
@@ -100,8 +100,8 @@
 
     hamster: {
       key: "hamster",
-      name: "团子",
-      desc: "腮帮子装满知识",
+      name: "Dumpling",
+      desc: "Cheeks full of knowledge",
       palette: { o: OUTLINE, f: "#f0d9a8", s: "#d9b978", p: PINK, w: WHITE, k: INK },
       rows: [
         "................",
@@ -143,8 +143,8 @@
 
     dino: {
       key: "dino",
-      name: "豆豆",
-      desc: "陪学一亿年的恐龙",
+      name: "Bean",
+      desc: "A 100-million-year study buddy",
       palette: { o: OUTLINE, f: "#7bc96f", s: "#4e9a51", p: PINK, w: WHITE, k: INK },
       rows: [
         ".....s..s..s....",
@@ -187,7 +187,7 @@
 
   const PETS = Object.keys(SPRITES);
 
-  /* 组合出指定状态的完整 16 行网格 */
+  /* Compose the full 16-row grid for a given state */
   function getGrid(petKey, state) {
     const pet = SPRITES[petKey];
     if (!pet) throw new Error("unknown pet: " + petKey);
@@ -201,7 +201,7 @@
     return rows;
   }
 
-  /* 在 ctx 上绘制一个网格（px = 每像素放大倍数，(ox,oy) = 左上偏移） */
+  /* Draw a grid onto ctx (px = scale per pixel, (ox,oy) = top-left offset) */
   function drawGrid(ctx, rows, palette, px, ox, oy) {
     for (let y = 0; y < rows.length; y++) {
       const row = rows[y];
@@ -224,13 +224,13 @@
     }
   }
 
-  /* 画宠物（含状态） */
+  /* Draw a pet (with state) */
   function drawPet(ctx, petKey, state, scale) {
     const pet = SPRITES[petKey];
     drawGrid(ctx, getGrid(petKey, state), pet.palette, scale, 0, 0);
   }
 
-  /* 画宠物对应的食物精灵（8x8），返回绘制宽度便于排版 */
+  /* Draw the pet's food sprite (8x8); returns the drawn width for layout */
   function drawFood(ctx, petKey, px, ox, oy) {
     const food = SPRITES[petKey].food;
     drawGrid(ctx, food.rows, food.palette, px, ox, oy);

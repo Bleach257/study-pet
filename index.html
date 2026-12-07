@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>学习宠物 StudyPet</title>
-  <meta name="description" content="像素宠物学习监督：开始学习喂饱你的小动物，任务截止前 24-48 小时提醒你。">
+  <title>StudyPet</title>
+  <meta name="description" content="A pixel-pet study companion: feed your pet by studying, and get reminders 24-48 hours before your deadlines.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="assets/icons/icon-192.png">
   <meta name="theme-color" content="#1e1e2e">
@@ -16,89 +16,89 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <canvas id="brand-pet" width="32" height="32" title="你的宠物"></canvas>
-      <h1>学习宠物 <span class="en">StudyPet</span></h1>
+      <canvas id="brand-pet" width="32" height="32" title="Your pet"></canvas>
+      <h1>StudyPet</h1>
     </div>
     <div class="stats">
-      <div class="stat"><span class="label">今日</span><span class="value" id="stat-today">0 分钟</span></div>
-      <div class="stat"><span class="label">本周</span><span class="value" id="stat-week">0 分钟</span></div>
-      <div class="stat"><span class="label">连续</span><span class="value" id="stat-streak">0 天</span></div>
+      <div class="stat"><span class="label">Today</span><span class="value" id="stat-today">0 min</span></div>
+      <div class="stat"><span class="label">This week</span><span class="value" id="stat-week">0 min</span></div>
+      <div class="stat"><span class="label">Streak</span><span class="value" id="stat-streak">0 days</span></div>
     </div>
-    <button id="btn-notify" class="btn btn-small" title="开启系统提醒">🔔 提醒：未开启</button>
+    <button id="btn-notify" class="btn btn-small" title="Enable system reminders">🔔 Reminders: off</button>
   </header>
 
   <main class="layout">
-    <!-- 左：宠物面板 -->
+    <!-- Left: pet panel -->
     <section class="panel pet-panel">
       <div class="pet-stage-wrap">
-        <canvas id="pet-canvas" width="160" height="160" aria-label="像素宠物"></canvas>
+        <canvas id="pet-canvas" width="160" height="160" aria-label="Pixel pet"></canvas>
       </div>
       <div class="pet-info">
-        <div class="pet-name" id="pet-name">喵喵</div>
-        <div class="pet-mood" id="pet-mood">精神满满</div>
+        <div class="pet-name" id="pet-name">Mimi</div>
+        <div class="pet-mood" id="pet-mood">Feeling great</div>
       </div>
       <div class="fullness">
-        <div class="fullness-label">饱食度 <span id="fullness-num">100</span>/100</div>
+        <div class="fullness-label">Fullness <span id="fullness-num">100</span>/100</div>
         <div class="fullness-bar" id="fullness-bar" aria-hidden="true"><div class="fullness-fill" id="fullness-fill"></div></div>
       </div>
 
       <div class="timer-display" id="timer-display">00:00</div>
       <label class="task-link">
-        <span>为这个任务学习（可选）：</span>
-        <select id="session-task-select"><option value="">— 无关联任务 —</option></select>
+        <span>Studying for (optional):</span>
+        <select id="session-task-select"><option value="">— No linked task —</option></select>
       </label>
-      <button id="btn-study" class="btn btn-study btn-start">▶ 开始学习</button>
+      <button id="btn-study" class="btn btn-study btn-start">▶ Start Studying</button>
     </section>
 
-    <!-- 右：任务栏 -->
+    <!-- Right: task board -->
     <section class="panel task-panel">
-      <h2>任务栏</h2>
+      <h2>Tasks</h2>
       <form id="task-form" class="task-form" autocomplete="off">
-        <input type="text" id="task-title" placeholder="任务标题，例如：交论文初稿" required maxlength="60">
+        <input type="text" id="task-title" placeholder="Task title, e.g. Submit essay draft" required maxlength="60">
         <div class="task-form-row">
           <input type="datetime-local" id="task-due" required>
-          <select id="task-priority" title="优先级">
-            <option value="high">🔴 高</option>
-            <option value="med" selected>🟡 中</option>
-            <option value="low">🟢 低</option>
+          <select id="task-priority" title="Priority">
+            <option value="high">🔴 High</option>
+            <option value="med" selected>🟡 Medium</option>
+            <option value="low">🟢 Low</option>
           </select>
-          <button type="submit" class="btn btn-small">＋ 添加</button>
+          <button type="submit" class="btn btn-small">＋ Add</button>
         </div>
-        <input type="text" id="task-note" placeholder="备注（可选）" maxlength="100">
+        <input type="text" id="task-note" placeholder="Note (optional)" maxlength="100">
       </form>
 
       <ul id="task-list" class="task-list"></ul>
       <details class="done-box">
-        <summary>已完成的任务（<span id="done-count">0</span>）</summary>
+        <summary>Completed tasks (<span id="done-count">0</span>)</summary>
         <ul id="done-list" class="task-list done"></ul>
       </details>
     </section>
   </main>
 
-  <!-- 下：学习统计 -->
+  <!-- Bottom: study stats -->
   <section class="panel stats-panel">
     <div class="stats-head">
-      <h2>学习统计</h2>
-      <div class="stats-controls" role="tablist" aria-label="统计粒度">
-        <button class="btn btn-small btn-gran active" data-g="day" role="tab" aria-selected="true">按天</button>
-        <button class="btn btn-small btn-gran" data-g="week" role="tab" aria-selected="false">按周</button>
-        <button class="btn btn-small btn-gran" data-g="month" role="tab" aria-selected="false">按月</button>
-        <button id="btn-stats-table" class="btn btn-small" title="以表格查看全部数据">▦ 表格</button>
+      <h2>Study Stats</h2>
+      <div class="stats-controls" role="tablist" aria-label="Stats granularity">
+        <button class="btn btn-small btn-gran active" data-g="day" role="tab" aria-selected="true">Daily</button>
+        <button class="btn btn-small btn-gran" data-g="week" role="tab" aria-selected="false">Weekly</button>
+        <button class="btn btn-small btn-gran" data-g="month" role="tab" aria-selected="false">Monthly</button>
+        <button id="btn-stats-table" class="btn btn-small" title="View all data as a table">▦ Table</button>
       </div>
     </div>
     <div id="stats-chart" class="stats-chart"></div>
   </section>
 
   <footer class="foot">
-    <p>提示：把本站设为浏览器起始页并保持浏览器开启，截止前 24–48 小时会收到系统提醒。所有数据保存在本设备浏览器中。</p>
+    <p>Tip: set this site as your browser start page and keep the browser open to receive reminders 24–48 hours before deadlines. All data is stored locally in your browser.</p>
   </footer>
 
-  <!-- 首次运行：选择宠物 -->
+  <!-- First run: pick a pet -->
   <div id="pet-picker" class="modal hidden">
     <div class="modal-box">
-      <h2>选择你的宠物伙伴</h2>
+      <h2>Choose Your Pet Companion</h2>
       <div class="picker-grid" id="picker-grid"></div>
-      <p class="hint">学习可以喂饱它；长时间不学习，它会饿肚子哦。</p>
+      <p class="hint">Studying feeds your pet; leave it alone too long and it goes hungry.</p>
     </div>
   </div>
 

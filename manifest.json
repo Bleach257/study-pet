@@ -1,13 +1,13 @@
 {
-  "name": "学习宠物 StudyPet",
+  "name": "StudyPet",
   "short_name": "StudyPet",
-  "description": "像素宠物学习监督：学习喂宠物，任务截止前 24-48 小时提醒你。",
+  "description": "A pixel-pet study companion: feed your pet by studying, and get reminders 24-48 hours before your deadlines.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#1e1e2e",
   "theme_color": "#1e1e2e",
-  "lang": "zh-CN",
+  "lang": "en",
   "icons": [
     { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

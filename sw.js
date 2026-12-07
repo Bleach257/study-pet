@@ -1,6 +1,6 @@
 /* StudyPet Service Worker
- * - 简单缓存优先策略（离线可打开）
- * - 接收页面发来的任务列表，在 48h / 24h 阈值时刻弹通知（页面关闭后仍有效，只要浏览器在运行）
+ * - cache-first strategy (opens offline)
+ * - receive the task list from the page and fire notifications at the 48h / 24h thresholds (works with the page closed, while the browser runs)
  */
 const CACHE = "studypet-v1";
 const ASSETS = [
@@ -42,9 +42,9 @@ self.addEventListener("fetch", e => {
   );
 });
 
-/* ---------- 定时提醒 ---------- */
+/* ---------- Timed reminders ---------- */
 let scheduled = [];   // [{ id, title, due, notified48, notified24 }]
-let petName = "宠物";
+let petName = "your pet";
 let alarmTimer = null;
 
 const H48 = 48 * 3600;
@@ -62,20 +62,20 @@ function alarmTick() {
     const left = t.due - now;
     if (!t.notified48 && left <= H48 && left > H24) {
       t.notified48 = true;
-      fire(`⏰ 还有不到 48 小时：${t.title}`, `${petName}提醒你：抓紧安排时间`, `t-${t.id}-48`);
+      fire(`⏰ Under 48 hours left: ${t.title}`, `${petName} reminds you: plan your time`, `t-${t.id}-48`);
     }
     if (!t.notified24 && left <= H24 && left > 0) {
       t.notified24 = true;
-      fire(`🚨 只剩 24 小时了：${t.title}`, `${petName}着急了：快去完成！`, `t-${t.id}-24`);
+      fire(`🚨 Only 24 hours left: ${t.title}`, `${petName} is anxious: get it done!`, `t-${t.id}-24`);
     }
     if (left <= 0) {
-      fire(`‼️ 已到截止：${t.title}`, `${petName}看着这个任务过期了…`, `t-${t.id}-over`);
+      fire(`‼️ Deadline reached: ${t.title}`, `${petName} watched this one expire…`, `t-${t.id}-over`);
       t.notified48 = true; t.notified24 = true;
     }
   }
-  // 已过期的任务移出队列
+  // drop tasks that are past due from the queue
   scheduled = scheduled.filter(t => t.due - Math.floor(Date.now() / 1000) > -3600);
-  // 队列空了就停表，省资源
+  // stop the interval when the queue empties, to save resources
   if (scheduled.length === 0 && alarmTimer) {
     clearInterval(alarmTimer);
     alarmTimer = null;
@@ -86,20 +86,20 @@ self.addEventListener("message", e => {
   const msg = e.data;
   if (!msg || msg.type !== "schedule") return;
   petName = msg.petName || petName;
-  // 合并：保留已有进度（已通知的档位不重弹）
+  // merge: keep existing progress (tiers already notified don't re-fire)
   for (const t of msg.tasks) {
     const existing = scheduled.find(s => s.id === t.id);
     if (existing) {
       existing.title = t.title;
       existing.due = t.due;
-      // 页面端已经弹过的档位，同步进来避免重复
+      // sync tiers the page already fired to avoid duplicates
       existing.notified48 = existing.notified48 || t.notified48;
       existing.notified24 = existing.notified24 || t.notified24;
     } else {
       scheduled.push({ ...t });
     }
   }
-  // 移除不再需要的
+  // remove tasks no longer scheduled
   const ids = new Set(msg.tasks.map(t => t.id));
   scheduled = scheduled.filter(s => ids.has(s.id) || s.due - Math.floor(Date.now() / 1000) <= 0);
   if (scheduled.length > 0 && !alarmTimer) {

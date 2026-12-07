@@ -1,11 +1,11 @@
-/* 核心逻辑冒烟测试（Node 环境模拟浏览器 API）
+/* core-logic smoke tests (Node with browser API shims)
  * 用法：node tools/smoke-test.js
  */
 "use strict";
 const fs = require("fs");
 const path = require("path");
 
-/* ---------- 浏览器环境 shim ---------- */
+/* ---------- browser environment shim ---------- */
 const store = new Map();
 global.localStorage = {
   getItem: k => (store.has(k) ? store.get(k) : null),
@@ -172,14 +172,14 @@ load("stats.js");
   // 标签格式
   eq(window.Stats.fmtBucketLabel(daySec(2026, 12, 7), "day"), "2026/12/07", "日期标签格式");
   eq(window.Stats.fmtBucketLabel(Math.floor(new Date(2026, 11, 1).getTime() / 1000), "month"), "2026/12", "月份标签格式");
-  eq(window.Stats.fmtDuration(5400), "1 小时 30 分", "时长格式 5400s");
-  eq(window.Stats.fmtDuration(1800), "30 分钟", "时长格式 1800s");
+  eq(window.Stats.fmtDuration(5400), "1h 30m", "duration format 5400s");
+  eq(window.Stats.fmtDuration(1800), "30 min", "duration format 1800s");
 })();
 
 console.log("== timer 统计 ==");
 const base = Math.floor(new Date(new Date().setHours(0, 0, 0, 0)).getTime() / 1000); // 今日 0 点
 // 用固定的“本周一/本周二”造数据，避免周末跨周导致测试不稳定
-const dow = (new Date().getDay() + 6) % 7;         // 周一=0
+const dow = (new Date().getDay() + 6) % 7;         // Monday=0
 const monday = base - dow * 86400;
 const tuesday = monday + 86400;
 data = window.Storage.load();

@@ -1,4 +1,4 @@
-/* 任务栏：CRUD、倒计时、按紧迫度排序 */
+/* Task board: CRUD, countdown, urgency sort */
 (function () {
   "use strict";
 
@@ -9,7 +9,7 @@
   }
 
   function parseDue(due) {
-    // "YYYY-MM-DDTHH:mm" -> epoch 秒（本地时区）
+    // "YYYY-MM-DDTHH:mm" -> epoch seconds (local timezone)
     return Math.floor(new Date(due).getTime() / 1000);
   }
 
@@ -48,22 +48,22 @@
     return t;
   }
 
-  /* 剩余秒数（已过期为负） */
+  /* Seconds left (negative once past due) */
   function secondsLeft(task) {
     return parseDue(task.due) - nowSec();
   }
 
   function fmtCountdown(sec) {
-    if (sec < 0) return "已截止";
+    if (sec < 0) return "Past due";
     const d = Math.floor(sec / 86400);
     const h = Math.floor((sec % 86400) / 3600);
     const m = Math.floor((sec % 3600) / 60);
-    if (d > 0) return `${d} 天 ${h} 小时`;
-    if (h > 0) return `${h} 小时 ${m} 分`;
-    return `${m} 分钟`;
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
   }
 
-  /* 通知层级：2 = 24h 内, 1 = 48h 内, 0 = 还远 */
+  /* Urgency tiers: 2 = within 24h, 1 = within 48h, 0 = still far */
   function urgency(task) {
     const left = secondsLeft(task);
     if (left < 0) return "over";
@@ -72,7 +72,7 @@
     return "far";
   }
 
-  /* 排序：未完成在前，紧迫优先，同级按截止时间 */
+  /* Sort: open first, most urgent first, ties by due time */
   function sortOpen(tasks) {
     return tasks
       .filter(t => !t.done)

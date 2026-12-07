@@ -1,4 +1,4 @@
-/* 学习计时器：开关、恢复、会话记录 */
+/* Study timer: toggle, restore, session log */
 (function () {
   "use strict";
 
@@ -16,7 +16,7 @@
     return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
-  /* ---------- 会话聚合统计 ---------- */
+  /* ---------- Session aggregates ---------- */
   function sessionsOfDay(sessions, dayStart) {
     return sessions.filter(s => s.start >= dayStart && s.start < dayStart + 86400);
   }
@@ -29,9 +29,9 @@
     return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000);
   }
 
-  /* 本周从周一开始 */
+  /* This week starts Monday */
   function startOfWeek(d = new Date()) {
-    const day = (d.getDay() + 6) % 7;  // 周一=0
+    const day = (d.getDay() + 6) % 7;  // Monday=0
     return startOfDay(d) - day * 86400;
   }
 
@@ -43,9 +43,9 @@
     return totalSeconds(sessions.filter(s => s.start >= startOfWeek()));
   }
 
-  /* 连续学习天数（按本地日界）：今天有会话或正在学习中才计入今天，往回数 */
+  /* Consecutive study days (local day boundary): count today if it has a session or one is running, then walk backwards */
   function dayIndex(sec) {
-    // 本地日期的整数索引：用当天 0 点的 epoch 秒
+    // integer index of the local date: epoch seconds of local midnight
     const d = new Date(sec * 1000);
     return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000 / 86400);
   }
@@ -55,13 +55,13 @@
     let streak = 0;
     let day = dayIndex(nowSec());
     if (!days.has(day)) {
-      day -= 1; // 今天还没学不打断连击，从昨天起算
+      day -= 1; // a day without study doesn't break the streak; count from yesterday
     }
     while (days.has(day)) { streak++; day -= 1; }
     return streak;
   }
 
-  /* ---------- 计时器状态机 ---------- */
+  /* ---------- Timer state machine ---------- */
   function create(data, { onTick, onStart, onStop }) {
     let interval = null;
 
@@ -89,7 +89,7 @@
       return completed;
     }
 
-    /* 刷新页面后恢复：重新拉起 UI 与 interval */
+    /* Restore after a page refresh: bring back the UI and interval */
     function resume() {
       if (!data.activeSession) return false;
       interval = setInterval(tick, TICK_MS);

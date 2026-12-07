@@ -116,59 +116,56 @@ function beatPulse(t, strength = 1) {
   return 1 + strength * 0.06 * Math.exp(-phase * 6);
 }
 
-/* --- background: checker via precomputed row templates + set() copies --- */
-const cell = 60;
-const ROWS_N = Math.ceil(H / cell);
-/* two full-width template rows (parity 0 / 1) as 3-byte-expanded buffers */
-function buildRowTemplate(parity) {
-  const tpl = new Uint8Array(W * 3);
-  const b0 = C.bg, b1 = C.bgSoft;
-  for (let c = 0; c * cell < W; c++) {
-    const useSoft = (((c + parity) % 2) + 2) % 2 === 0;
-    const buf = useSoft ? b1 : b0;
-    const x0 = c * cell, x1 = Math.min(x0 + cell, W);
-    for (let x = x0; x < x1; x++) {
-      const i = x * 3;
-      tpl[i] = buf[0]; tpl[i + 1] = buf[1]; tpl[i + 2] = buf[2];
+/* --- background: STATIC, calm, no scrolling, no strong checker ---
+ * The old scrolling high-contrast checkerboard strobed in compressed video.
+ * New background: flat dark base + very low contrast large-grid seams,
+ * drawn once into a cache and blitted per frame. */
+const BG_CACHE = new Uint8Array(W * H * 3);
+(function buildBg() {
+  const base = [30, 30, 46];       // #1e1e2e
+  const seam = [36, 36, 53];       // barely-lighter grid line
+  BG_CACHE.fill(0);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3;
+      BG_CACHE[i] = base[0]; BG_CACHE[i + 1] = base[1]; BG_CACHE[i + 2] = base[2];
     }
   }
-  return tpl;
-}
-const TPL = [buildRowTemplate(0), buildRowTemplate(1)];
+  // faint 120px grid seams (thin 2px lines)
+  for (let y = 0; y < H; y += 120) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3;
+      BG_CACHE[i] = seam[0]; BG_CACHE[i + 1] = seam[1]; BG_CACHE[i + 2] = seam[2];
+      if (y + 1 < H) {
+        const i2 = ((y + 1) * W + x) * 3;
+        BG_CACHE[i2] = seam[0]; BG_CACHE[i2 + 1] = seam[1]; BG_CACHE[i2 + 2] = seam[2];
+      }
+    }
+  }
+  for (let x = 0; x < W; x += 120) {
+    for (let y = 0; y < H; y++) {
+      const i = (y * W + x) * 3;
+      BG_CACHE[i] = seam[0]; BG_CACHE[i + 1] = seam[1]; BG_CACHE[i + 2] = seam[2];
+      if (x + 1 < W) {
+        const i2 = (y * W + x + 1) * 3;
+        BG_CACHE[i2] = seam[0]; BG_CACHE[i2 + 1] = seam[1]; BG_CACHE[i2 + 2] = seam[2];
+      }
+    }
+  }
+})();
 
 function bg(scrollPx = 0) {
-  const scrollCells = Math.floor(scrollPx / cell);
-  const frac = scrollPx % cell;
-  // build the two scrolled variants of each template once per call
-  const shifted = [new Uint8Array(W * 3), new Uint8Array(W * 3)];
-  for (let p = 0; p < 2; p++) {
-    // scroll by frac pixels: fill left gap with edge color, copy rest
-    const tpl = TPL[p];
-    const sh = shifted[p];
-    if (frac === 0) sh.set(tpl);
-    else {
-      // take from tpl starting at frac, wrap around
-      sh.set(tpl.subarray(frac * 3), 0);
-      sh.set(tpl.subarray(0, frac * 3), (W - frac) * 3);
-    }
-  }
-  for (let r = 0; r < ROWS_N; r++) {
-    const parity = (((r + scrollCells) % 2) + 2) % 2;
-    const tpl = shifted[parity];
-    const y0 = r * cell, y1 = Math.min(y0 + cell, H);
-    for (let y = y0; y < y1; y++) {
-      frame.set(tpl, y * W * 3);
-    }
-  }
+  // scrollPx ignored: static background, no strobing
+  frame.set(BG_CACHE);
 }
 
-/* vignette-ish corner stars */
+/* corner stars: constant size, gentle brightness-only breathing (no flicker) */
 function stars(t, scroll = 0) {
   const pts = [[80, 90], [300, 160], [520, 60], [760, 130], [1000, 80], [1240, 150], [1480, 70], [1720, 120], [180, 850], [1700, 880], [420, 950], [1500, 960]];
   for (let i = 0; i < pts.length; i++) {
     const tw = 0.5 + 0.5 * Math.sin(t * 2 + i * 1.7);
-    const s = tw > 0.6 ? 6 : 4;
-    fill(pts[i][0], pts[i][1], s, s, C.dim);
+    const v = Math.round(lerp(120, 181, tw));   // dim gray, never off/on
+    fill(pts[i][0], pts[i][1], 5, 5, [v, v, v + 8]);
   }
 }
 
@@ -485,12 +482,11 @@ function sceneHunger(t) {
   const droop = hunger * 40;
   drawSprite(grid, spr.palette, winX + 200, winY + 200 + Math.round(droop), 26);
 
-  // Zzz / sweat marks
+  // Zzz / sweat marks: fade in once, no hard blink
   if (hunger > 0.4) {
-    const blink = Math.sin(t * 3) > 0;
-    if (blink) {
-      drawText("...", winX + 560, winY + 220, 12, C.dim);
-    }
+    const p = clamp((hunger - 0.4) / 0.3, 0, 1);
+    const v = Math.round(lerp(100, 181, p));
+    drawText("...", winX + 560, winY + 220, 12, [v, v, v + 8]);
   }
 
   // calendar page flipping
@@ -632,9 +628,11 @@ function sceneOutro(t) {
   // 92-110: URL card + credits (content kept above the narration bar, y < 948)
   bg(t * 1);
   stars(t);
+  // URL text: fixed size, brightness breathes with the beat (no size jitter)
   const pulse = beatPulse(t, 1.4);
-  const scale = Math.round(9 * pulse);
-  drawTextCenter("BLEACH257.GITHUB.IO/STUDY-PET", 300, scale, C.accent);
+  const glow = clamp((pulse - 1) / 0.09, 0, 1);   // 0..1
+  const col = [Math.round(lerp(200, 255, glow)), Math.round(lerp(160, 209, glow)), Math.round(lerp(80, 102, glow))];
+  drawTextCenter("BLEACH257.GITHUB.IO/STUDY-PET", 300, 9, col);
   drawTextCenter("FREE - OPEN SOURCE - NO ACCOUNT NEEDED", 430, 6, C.dim);
   // pet waving
   drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, W / 2 - 120, 500, 15);

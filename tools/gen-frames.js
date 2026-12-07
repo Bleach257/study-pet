@@ -94,6 +94,12 @@ function drawText(str, x0, y0, scale, color) {
   }
 }
 function textWidth(str, scale) { return str.length * 6 * scale - scale; }
+/* largest scale (<= maxScale) whose rendered width fits maxW */
+function fitScale(str, maxW, maxScale) {
+  let s = maxScale;
+  while (s > 2 && textWidth(str, s) > maxW) s -= 1;
+  return s;
+}
 function drawTextCenter(str, y, scale, color, cx = W / 2) {
   drawText(str, Math.round(cx - textWidth(str, scale) / 2), Math.round(y), scale, color);
 }
@@ -339,7 +345,9 @@ function scenePick(t) {
         const spr = SPRITES[key];
         const sprScale = isSel ? 11 : 10;
         drawSprite(spr.rows, spr.palette, cx0 + (cw - 16 * sprScale) / 2, cy0 + 40 + (isSel ? -6 : 0), sprScale);
-        drawText(spr.name.toUpperCase(), Math.round(cx0 + (cw - textWidth(spr.name.toUpperCase(), 5)) / 2), cy0 + 220 - 70, 5, isSel ? C.accent : C.dim);
+        const petLabel = spr.name.toUpperCase();
+        const pScale = fitScale(petLabel, cw - 16, 5);
+        drawText(petLabel, Math.round(cx0 + (cw - textWidth(petLabel, pScale)) / 2), cy0 + 185, pScale, isSel ? C.accent : C.dim);
       });
     }
   } else {
@@ -360,8 +368,8 @@ function scenePick(t) {
     const bounce = started ? Math.abs(Math.sin(t * 5)) * 12 : 0;
     drawSprite(grid, spr.palette, px, py - bounce, petScale);
 
-    // start button pulses; pressed at 15s
-    const bw = 360, bh = 90;
+    // start button pulses; pressed at 15s (label auto-fits the button)
+    const bw = 440, bh = 90;
     const bx = winX + 40, by = winY + 560;
     const press = started ? clamp((t - 15) / 0.15, 0, 1) : 0;
     const pcol = started ? C.red : C.green;
@@ -369,7 +377,8 @@ function scenePick(t) {
     fill(bx, by + press * 8, bw, 8, pcol); fill(bx, by + bh - 8 + press * 8, bw, 8, pcol);
     fill(bx, by + press * 8, 8, bh, pcol); fill(bx + bw - 8, by + press * 8, 8, bh, pcol);
     const label = started ? "STOP STUDYING" : "START STUDYING";
-    drawText(label, Math.round(bx + (bw - textWidth(label, 8)) / 2), Math.round(by + 34 + press * 8), 8, C.text);
+    const lScale = fitScale(label, bw - 48, 8);
+    drawText(label, Math.round(bx + (bw - textWidth(label, lScale)) / 2), Math.round(by + (bh - 7 * lScale) / 2 + press * 8), lScale, C.text);
 
     // timer counts from 15s
     if (started) {
@@ -401,10 +410,10 @@ function sceneStats(t) {
   appWindow(winX, winY, winW, winH);
   drawTextCenter("STUDY STATS", winY + 40, 12, C.accent);
 
-  // 3 tiles
+  // 3 tiles (labels auto-fit: scale chosen so text stays inside the 340px card)
   const tiles = [
     { label: "TOTAL", val: "5H 0M" },
-    { label: "AVERAGE PER DAY", val: "1H 15M" },
+    { label: "AVG / DAY", val: "1H 15M" },
     { label: "BEST DAY", val: "2H 0M" },
   ];
   tiles.forEach((tile, i) => {
@@ -416,8 +425,11 @@ function sceneStats(t) {
     const ty = winY + 120 + (150 - th) / 2;
     fill(tx, ty, tw, th, C.bgSoft);
     if (p > 0.9) {
-      drawText(tile.label, Math.round(winX + 60 + i * 380 + 20), winY + 140, 5, C.dim);
-      drawText(tile.val, Math.round(winX + 60 + i * 380 + 20), winY + 190, 12, C.text);
+      // fit label & value inside 340 - 2*24 padding
+      const labelScale = fitScale(tile.label, 340 - 48, 5);
+      const valScale = fitScale(tile.val, 340 - 48, 12);
+      drawText(tile.label, Math.round(winX + 60 + i * 380 + 24), winY + 140, labelScale, C.dim);
+      drawText(tile.val, Math.round(winX + 60 + i * 380 + 24), winY + 190, valScale, C.text);
     }
   });
 
@@ -521,7 +533,9 @@ function sceneTasks(t) {
     fill(tx, ty, 1080, 110, C.bgSoft);
     fill(tx, ty, 14, 110, task.color);
     if (p > 0.9) {
-      drawText(task.title, tx + 50, ty + 20, 7, C.text);
+      // title must fit between the color bar and the checkbox (~860px)
+      const titleScale = fitScale(task.title, 860, 7);
+      drawText(task.title, tx + 50, ty + 20, titleScale, C.text);
       drawText(task.due, tx + 50, ty + 64, 6, task.color);
       // checkbox
       fill(tx + 940, ty + 30, 50, 50, C.bg);
@@ -529,16 +543,20 @@ function sceneTasks(t) {
     }
   });
 
-  // notification slides in at 62s
+  // notification slides in at 62s (title fits between left pad and the pet icon)
   if (t > 62) {
     const p = clamp((t - 62) / 0.4, 0, 1);
     const nx = lerp(W, W - 760, easeOut(p));
     const ny = 120;
     fill(nx, ny, 740, 160, C.panel);
     fill(nx, ny, 740, 8, C.red);
-    drawText("24H REMINDER!", nx + 40, ny + 30, 8, C.red);
-    drawText("SUBMIT ESSAY DRAFT", nx + 40, ny + 80, 6, C.text);
-    drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, nx + 560, ny + 40, 7);
+    const ntTitle = "24H REMINDER!";
+    const ntScale = fitScale(ntTitle, 460, 8);
+    drawText(ntTitle, nx + 40, ny + 30, ntScale, C.red);
+    const ntBody = "SUBMIT ESSAY DRAFT";
+    const nbScale = fitScale(ntBody, 460, 6);
+    drawText(ntBody, nx + 40, ny + 80, nbScale, C.text);
+    drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, nx + 580, ny + 40, 7);
   }
 
   // first task gets checked off at 66s

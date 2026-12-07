@@ -67,7 +67,8 @@ ffVid.on("exit", code => {
     return `[${i + 2}:a]adelay=${ms}|${ms}[d${i}]`;
   });
   const pads = events.map((_, i) => `[d${i}]`);
-  const graph = `${delays.join(";")};${pads.join("")}amix=inputs=${events.length}:normalize=0[sfx];[1:a][sfx]amix=inputs=2:normalize=0,alimiter=limit=0.9,volume=1.2[aud]`;
+  /* music at -9dB (background bed), sfx at -3dB (punchy but not loud) */
+  const graph = `${delays.join(";")};${pads.join("")}amix=inputs=${events.length}:normalize=0,volume=0.7[sfx];[1:a]volume=0.35[mus];[mus][sfx]amix=inputs=2:normalize=0,alimiter=limit=0.7[aud]`;
 
   args.push("-filter_complex", graph, "-map", "0:v", "-map", "[aud]", "-t", "110",
     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", OUT);

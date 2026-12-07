@@ -174,6 +174,73 @@ function stars(t, scroll = 0) {
 
 /* ================= SCENES ================= */
 
+/* --- narrator subtitle bar (explanatory captions, pixel dialog box) --- */
+/* Each line: [start, end, text]. One at a time, typed on, sits at the bottom. */
+const NARRATION = [
+  [1.0, 4.0, "MEET YOUR NEW STUDY COMPANION"],
+  [5.6, 8.0, "A PIXEL PET THAT LIVES IN YOUR BROWSER"],
+  [8.5, 11.5, "STEP 1: PICK A PET - CAT, DOG, HAMSTER OR DINO"],
+  [11.5, 13.0, "EACH ONE HAS ITS OWN PERSONALITY"],
+  [13.2, 15.0, "STEP 2: HIT START STUDYING"],
+  [15.3, 18.5, "EVERY MINUTE YOU STUDY FEEDS YOUR PET"],
+  [18.5, 21.5, "WATCH THE FULLNESS BAR CLIMB"],
+  [21.5, 24.0, "AND FOOD RAINS DOWN AS YOU FOCUS"],
+  [24.5, 27.5, "STEP 3: CHECK YOUR STATS"],
+  [27.5, 30.5, "TOTAL, DAILY AVERAGE AND BEST DAY"],
+  [30.5, 33.5, "A LINE CHART OF YOUR WHOLE JOURNEY"],
+  [33.5, 36.5, "DAILY, WEEKLY OR MONTHLY VIEWS"],
+  [36.5, 39.8, "EVERY SESSION MAKES THE LINE GROW"],
+  [40.5, 43.5, "BUT BEWARE: STUDY IS FOOD"],
+  [43.5, 47.5, "SKIP A DAY AND THE BAR DROPS..."],
+  [47.5, 51.5, "YOUR PET GOES FROM HAPPY..."],
+  [51.5, 55.8, "...TO HUNGRY. REAL TIME. NO MERCY."],
+  [56.5, 59.5, "STEP 4: ADD TASKS WITH DEADLINES"],
+  [59.5, 62.0, "COUNTDOWN COLORS: 48H YELLOW, 24H RED"],
+  [62.3, 65.5, "REMINDERS FIRE BEFORE ITS TOO LATE"],
+  [65.8, 69.0, "CHECK OFF TASKS TO KEEP YOUR STREAK"],
+  [69.0, 72.0, "YOUR PET CELEBRATES EVERY WIN"],
+  [72.5, 75.5, "TRACK STREAKS ACROSS WEEKS"],
+  [75.5, 79.0, "SEE YOUR BEST DAYS AT A GLANCE"],
+  [79.0, 83.0, "FOUR FRIENDS, ONE STUDY HABIT"],
+  [83.0, 87.8, "ALL FREE. NO ACCOUNT. NO SERVER."],
+  [88.5, 92.0, "STUDYPET. STUDY TOGETHER."],
+  [92.5, 95.5, "GET STARTED IN SECONDS"],
+  [95.5, 99.5, "OPEN SOURCE, FOREVER FREE"],
+  [100.0, 104.0, "DATA STAYS IN YOUR BROWSER"],
+  [104.5, 108.5, "YOUR PET IS WAITING FOR YOU"],
+];
+
+function narrationBar(t) {
+  const line = NARRATION.find(([s, e]) => t >= s && t < e);
+  if (!line) return;
+  const [start, end, text] = line;
+  /* typewriter reveal: first 40% of duration types on, min 1.2s */
+  const typeDur = Math.min(1.2, (end - start) * 0.4);
+  const p = clamp((t - start) / typeDur, 0, 1);
+  const nChars = Math.max(1, Math.ceil(text.length * p));
+  const shown = text.slice(0, nChars);
+
+  const scale = 6;
+  const h = 96;
+  const w = Math.min(W - 160, textWidth(text, scale) + 80);
+  const x0 = Math.round(W / 2 - w / 2);
+  const y0 = H - h - 36;
+
+  /* panel: dialog box look */
+  fill(x0, y0, w, h, C.panel);
+  fill(x0, y0, w, 6, C.line);
+  fill(x0, y0 + h - 6, w, 6, C.line);
+  fill(x0, y0, 6, h, C.line);
+  fill(x0 + w - 6, y0, 6, h, C.line);
+  /* typing caret */
+  const caretOn = Math.floor(t * 3) % 2 === 0;
+  const shownW = textWidth(shown, scale);
+  if (caretOn && p < 1) {
+    fill(x0 + 40 + shownW + 8, y0 + 28, 12, 40, C.accent);
+  }
+  drawText(shown, x0 + 40, y0 + 30, scale, C.text);
+}
+
 function sceneIntro(t) {
   // 0-8s: black -> title with paw, letters pop in one by one
   bg(t * 4);
@@ -188,14 +255,19 @@ function sceneIntro(t) {
     const p = clamp((t - appear) / 0.18, 0, 1);
     if (p <= 0) { x += 6 * titleScale; continue; }
     const pop = easeOut(p);
-    const scale = Math.round(titleScale * (0.6 + 0.4 * pop));
     const dy = Math.round((1 - pop) * 60);
     const glyph = title[i];
-    const gw = 5 * titleScale;
-    // draw scaled glyph centered in its slot
+    // draw glyph at fixed slot scale (no per-letter rescale -> no drift),
+    // pop conveyed by vertical drop + shadow fade instead
     const gs = FONT[glyph];
     if (gs) {
       const gy = 300 + dy;
+      // shadow during drop
+      if (p < 1) {
+        for (let r = 0; r < 7; r++) for (let c2 = 0; c2 < 5; c2++) {
+          if (gs[r][c2] === "1") fill(x + c2 * titleScale + 6, gy + r * titleScale + 6, titleScale, titleScale, C.shadow);
+        }
+      }
       for (let r = 0; r < 7; r++) {
         for (let c2 = 0; c2 < 5; c2++) {
           if (gs[r][c2] === "1") {
@@ -318,8 +390,6 @@ function scenePick(t) {
     }
 
     // caption
-    const cap = started ? "STUDY = FOOD" : "PICK A PET";
-    drawTextCenter(cap, winY + winH + 60, 9, C.accent);
   }
 }
 
@@ -378,7 +448,6 @@ function sceneStats(t) {
     drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, winX + winW - 220, Math.round(winY + winH - 210 - bounce), 12);
   }
 
-  drawTextCenter("EVERY MINUTE COUNTS", winY + winH + 60, 9, C.accent);
 }
 
 function sceneHunger(t) {
@@ -428,13 +497,6 @@ function sceneHunger(t) {
   drawText("DAY", Math.round(calX + (320 - textWidth("DAY", 8)) / 2), calY + 40, 8, C.dim);
   const dayN = 1 + Math.floor(clamp((t - 41) / 12, 0, 1) * 3);
   drawText(String(dayN), Math.round(calX + (320 - textWidth(String(dayN), 30)) / 2), calY + 100, 30, C.text);
-
-  // captions by phase
-  let cap;
-  if (t < 44) cap = "YOU SKIP A DAY...";
-  else if (t < 52) cap = "YOUR PET GETS HUNGRY";
-  else cap = "REAL TIME DECAY - NO MERCY";
-  drawTextCenter(cap, winY + winH + 60, 9, hunger > 0.5 ? C.red : C.accent);
 }
 
 function sceneTasks(t) {
@@ -491,7 +553,6 @@ function sceneTasks(t) {
     }
   }
 
-  drawTextCenter("NEVER MISS A DEADLINE", winY + winH + 60, 9, C.accent);
 }
 
 function sceneCharts(t) {
@@ -565,24 +626,21 @@ function sceneLogo(t) {
 }
 
 function sceneOutro(t) {
-  // 92-110: URL card + credits
+  // 92-110: URL card + credits (content kept above the narration bar, y < 948)
   bg(t * 1);
   stars(t);
   const pulse = beatPulse(t, 1.4);
   const scale = Math.round(9 * pulse);
-  drawTextCenter("BLEACH257.GITHUB.IO/STUDY-PET", 400, scale, C.accent);
-  drawTextCenter("FREE - OPEN SOURCE - NO ACCOUNT NEEDED", 560, 6, C.dim);
+  drawTextCenter("BLEACH257.GITHUB.IO/STUDY-PET", 300, scale, C.accent);
+  drawTextCenter("FREE - OPEN SOURCE - NO ACCOUNT NEEDED", 430, 6, C.dim);
   // pet waving
-  const bounce = Math.abs(Math.sin(t * 3)) * 18;
-  drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, W / 2 - 120, 660, 15);
+  drawSprite(SPRITES.cat.rows, SPRITES.cat.palette, W / 2 - 120, 500, 15);
   // credits
   if (t > 96) {
-    drawTextCenter("MADE WITH CLAUDE CODE", 900, 6, C.dim);
-    drawTextCenter("MUSIC: PURE-NODE CHIPTUNE", 950, 6, C.dim);
+    drawTextCenter("MADE WITH CLAUDE CODE", 740, 6, C.dim);
+    drawTextCenter("MUSIC: PURE-NODE CHIPTUNE", 790, 6, C.dim);
   }
-  if (t > 100) {
-    drawTextCenter("YOUR PET IS WAITING...", 1020, 8, C.text);
-  }
+  // final line lives in the narration bar ("YOUR PET IS WAITING FOR YOU")
 }
 
 /* ================= main loop ================= */
@@ -623,6 +681,7 @@ let pending = null;
     else if (t < 92) sceneLogo(t);
     else sceneOutro(t);
 
+    narrationBar(t);
     const p = writeFrame();
     if (p) await p;
     const pct = Math.floor(f / TOTAL * 100);

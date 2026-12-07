@@ -203,9 +203,9 @@ function renderNotes(track, waveFn, gain) {
   }
 }
 
-renderNotes(lead, square, 0.16);
-renderNotes(harm, square, 0.09);
-renderNotes(bass, triangle, 0.22);
+renderNotes(lead, square, 0.14);
+renderNotes(harm, square, 0.07);
+renderNotes(bass, triangle, 0.18);
 
 /* drums */
 function noiseAt(t0, dur, gain, decay) {
@@ -234,8 +234,8 @@ function kickAt(t0) {
 }
 for (const d of drums) {
   if (d.kind === "kick") kickAt(d.t);
-  else if (d.kind === "snare") noiseAt(d.t, 0.16, 0.18, 0.03);
-  else if (d.kind === "hat") noiseAt(d.t, 0.05, 0.09, 0.008);
+  else if (d.kind === "snare") noiseAt(d.t, 0.16, 0.12, 0.03);
+  else if (d.kind === "hat") noiseAt(d.t, 0.05, 0.05, 0.008);
 }
 
 /* normalize + soft clip */

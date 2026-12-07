@@ -230,6 +230,7 @@
       toast(`🍖 学习 ${mins} 分钟，${data.pet.name}的饱食度 +${Math.round(gained)}`);
       renderFullness();
       renderStats();
+      renderStatsChart();
       renderBrandPet();
       renderPet();
     },
@@ -271,6 +272,39 @@
     } else if (p === "denied") {
       toast("提醒被浏览器拒绝了，可在地址栏权限设置里重新允许");
     }
+  });
+
+  /* ---------- 学习统计图表 ---------- */
+  let statsGran = "day";
+  const statsChart = $("stats-chart");
+
+  function renderStatsChart() {
+    if (!data.pet.type || !window.Stats) return;
+    Stats.render(statsChart, data.sessions, data.activeSession, statsGran);
+    // 恢复表格展开状态
+    if (statsTableOpen) {
+      const t = statsChart.querySelector(".stats-table");
+      if (t) t.classList.remove("hidden");
+    }
+  }
+
+  let statsTableOpen = false;
+
+  document.querySelectorAll(".btn-gran").forEach(btn => {
+    btn.addEventListener("click", () => {
+      statsGran = btn.dataset.g;
+      document.querySelectorAll(".btn-gran").forEach(b => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderStatsChart();
+    });
+  });
+
+  $("btn-stats-table").addEventListener("click", () => {
+    statsTableOpen = !statsTableOpen;
+    if (statsChart._toggleTable) statsChart._toggleTable();
   });
 
   /* ---------- 宠物选择 ---------- */
@@ -339,6 +373,7 @@
     $("task-due").value = Tasks.fmtDueLocal(new Date(Date.now() + 86400000));
 
     renderStats();
+    renderStatsChart();
     renderTasks();
     renderNotifyBtn();
 

@@ -1,0 +1,305 @@
+/* 学习统计：日/周/月聚合 + SVG 折线图 + 十字准线 tooltip + 表格视图 */
+(function () {
+  "use strict";
+
+  /* ---------- 聚合：sessions -> [{ label, date, seconds }] ---------- */
+
+  function dayKey(sec) {
+    const d = new Date(sec * 1000);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }
+
+  function startOfDaySec(d = new Date()) {
+    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000);
+  }
+
+  /* 桶=天：把会话按时长归入开始那天（当天 0 点对齐，最后一天含正在进行的会话） */
+  function byDay(sessions, activeSession) {
+    const buckets = new Map();
+    const add = (sec, dur) => {
+      const k = dayKey(sec);
+      const b = buckets.get(k) || { date: startOfDaySec(new Date(sec * 1000)), seconds: 0 };
+      b.seconds += dur;
+      buckets.set(k, b);
+    };
+    for (const s of sessions) add(s.start, s.end - s.start);
+    if (activeSession) {
+      add(activeSession.start, Math.max(0, Math.floor(Date.now() / 1000) - activeSession.start));
+    }
+    return [...buckets.values()].sort((a, b) => a.date - b.date);
+  }
+
+  /* 桶=周（周一起） */
+  function byWeek(sessions, activeSession) {
+    const dayBuckets = byDay(sessions, activeSession);
+    const weeks = new Map();
+    for (const b of dayBuckets) {
+      const d = new Date(b.date * 1000);
+      const offset = (d.getDay() + 6) % 7;   // 周一=0
+      const weekStart = b.date - offset * 86400;
+      const w = weeks.get(weekStart) || { date: weekStart, seconds: 0 };
+      w.seconds += b.seconds;
+      weeks.set(weekStart, w);
+    }
+    return [...weeks.values()].sort((a, b) => a.date - b.date);
+  }
+
+  /* 桶=月 */
+  function byMonth(sessions, activeSession) {
+    const dayBuckets = byDay(sessions, activeSession);
+    const months = new Map();
+    for (const b of dayBuckets) {
+      const d = new Date(b.date * 1000);
+      const monthStart = Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000);
+      const m = months.get(monthStart) || { date: monthStart, seconds: 0 };
+      m.seconds += b.seconds;
+      months.set(monthStart, m);
+    }
+    return [...months.values()].sort((a, b) => a.date - b.date);
+  }
+
+  /* 聚合入口 */
+  function aggregate(sessions, activeSession, granularity) {
+    if (granularity === "week") return byWeek(sessions, activeSession);
+    if (granularity === "month") return byMonth(sessions, activeSession);
+    return byDay(sessions, activeSession);
+  }
+
+  /* ---------- 格式化 ---------- */
+  const pad = n => String(n).padStart(2, "0");
+
+  function fmtBucketLabel(dateSec, granularity) {
+    const d = new Date(dateSec * 1000);
+    if (granularity === "month") return `${d.getFullYear()}/${pad(d.getMonth() + 1)}`;
+    if (granularity === "week") {
+      const end = new Date((dateSec + 6 * 86400) * 1000);
+      return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}–${pad(end.getMonth() + 1)}/${pad(end.getDate())}`;
+    }
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+  }
+
+  function fmtMinutes(sec) {
+    return Math.round(sec / 60);
+  }
+
+  function fmtMinutesCompact(sec) {
+    const m = Math.round(sec / 60);
+    if (m < 100) return String(m);
+    return m >= 10000 ? `${Math.round(m / 100) / 10}K` : `${(m / 100).toFixed(0)}百`;
+  }
+
+  function fmtDuration(sec) {
+    const m = Math.round(sec / 60);
+    if (m < 60) return `${m} 分钟`;
+    return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+  }
+
+  /* ---------- SVG 折线图渲染 ---------- */
+  /* 规范要点：2px 线、8px+ 端点标记带 2px 底色环、区域淡填充 10%、
+     1px 实线网格、十字准线 + tooltip、表格视图兜底。单序列无图例。 */
+
+  const COLOR_LINE = "#4ea8de";
+  const W = 640, H = 260;
+  const PAD = { top: 16, right: 18, bottom: 34, left: 44 };
+
+  function niceTicks(max, count = 4) {
+    if (max <= 0) return [0];
+    const raw = max / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+    const ticks = [];
+    for (let v = 0; v <= max + step * 0.01; v += step) ticks.push(v);
+    return ticks;
+  }
+
+  function el(name, attrs, textContent) {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+    if (textContent != null) n.textContent = textContent;
+    return n;
+  }
+
+  /* 主渲染入口：container 是承载 div，granularity 是 day|week|month */
+  function render(container, sessions, activeSession, granularity) {
+    const data = aggregate(sessions, activeSession, granularity);
+
+    // 空数据占位
+    if (data.length === 0) {
+      container.replaceChildren();
+      const empty = document.createElement("p");
+      empty.className = "stats-empty";
+      empty.textContent = "还没有学习记录，开始第一次学习后这里会长出你的曲线。";
+      container.append(empty);
+      return;
+    }
+
+    const mins = data.map(d => fmtMinutes(d.seconds));
+    const yMax = Math.max(...mins, 1);
+    const ticks = niceTicks(yMax);
+    const top = ticks[ticks.length - 1];
+
+    const x = i => PAD.left + (data.length === 1
+      ? (W - PAD.left - PAD.right) / 2
+      : (i / (data.length - 1)) * (W - PAD.left - PAD.right));
+    const y = v => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom);
+
+    const svg = el("svg", {
+      viewBox: `0 0 ${W} ${H}`, class: "stats-svg",
+      role: "img", "aria-label": "学习时长折线图",
+    });
+
+    // 网格线 + y 轴刻度
+    for (const t of ticks) {
+      svg.append(el("line", {
+        x1: PAD.left, x2: W - PAD.right, y1: y(t), y2: y(t),
+        class: "stats-grid",
+      }));
+      svg.append(el("text", {
+        x: PAD.left - 8, y: y(t) + 4, class: "stats-tick", "text-anchor": "end",
+      }, t >= 100 ? fmtMinutesCompact(t * 60) : String(t)));
+    }
+
+    // x 轴标签（点太多就抽稀）
+    const labelEvery = Math.max(1, Math.ceil(data.length / 8));
+    data.forEach((d, i) => {
+      if (i % labelEvery !== 0 && i !== data.length - 1) return;
+      svg.append(el("text", {
+        x: x(i), y: H - PAD.bottom + 16, class: "stats-tick",
+        "text-anchor": i === data.length - 1 && data.length > labelEvery ? "end" : "middle",
+      }, fmtBucketLabel(d.date, granularity)));
+    });
+
+    // 折线
+    const pathD = data.map((d, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(mins[i]).toFixed(1)}`).join(" ");
+    svg.append(el("path", { d: pathD, class: "stats-line" }));
+
+    // 区域淡填充（单序列可用 area 强调趋势）
+    const areaD = data.length === 1
+      ? pathD
+      : `${pathD} L${x(data.length - 1).toFixed(1)},${y(0)} L${x(0).toFixed(1)},${y(0)} Z`;
+    svg.append(el("path", { d: areaD, class: "stats-area" }));
+    // 让 area 在线下面：先插入再画线（上面顺序反了，调整：把 area 放到 line 前面）
+    // 注意：上面已按 line -> area 顺序 append，这里交换顺序
+    svg.insertBefore(svg.lastChild, svg.querySelector(".stats-line"));
+
+    // 端点标记（8px，带 2px 底色环）
+    data.forEach((d, i) => {
+      svg.append(el("circle", { cx: x(i), cy: y(mins[i]), r: 7, class: "stats-dot-ring" }));
+      svg.append(el("circle", { cx: x(i), cy: y(mins[i]), r: 4, class: "stats-dot" }));
+    });
+
+    // 十字准线 + 悬停层（透明 rect 盖全图，按最近点吸附）
+    const crossX = el("line", { y1: PAD.top, y2: H - PAD.bottom, class: "stats-crosshair hidden" });
+    const crossDot = el("circle", { r: 5, class: "stats-crossdot hidden" });
+    svg.append(crossX, crossDot);
+
+    container.replaceChildren();
+    container.append(svg);
+
+    /* tooltip：HTML div 覆盖在图表上（数值为主、标签为辅） */
+    const tip = document.createElement("div");
+    tip.className = "stats-tip hidden";
+    container.append(tip);
+
+    const hit = el("rect", {
+      x: PAD.left, y: PAD.top,
+      width: W - PAD.left - PAD.right, height: H - PAD.top - PAD.bottom,
+      fill: "transparent",
+    });
+    svg.append(hit);
+
+    function showAt(i, px, py) {
+      const d = data[i];
+      crossX.setAttribute("x1", px); crossX.setAttribute("x2", px);
+      crossX.classList.remove("hidden");
+      crossDot.setAttribute("cx", px); crossDot.setAttribute("cy", y(mins[i]));
+      crossDot.classList.remove("hidden");
+      const b = document.createElement("b");
+      b.textContent = fmtDuration(d.seconds);
+      const span = document.createElement("span");
+      span.textContent = fmtBucketLabel(d.date, granularity);
+      tip.replaceChildren(b, span);
+      tip.classList.remove("hidden");
+      // 定位：跟鼠标，边界翻转
+      const cw = container.getBoundingClientRect();
+      const rel = svg.getBoundingClientRect();
+      const scale = rel.width / W;
+      let left = (px + 12) * scale, top = (py - 40) * scale;
+      if (px > W * 0.65) left -= (tip.offsetWidth + 24) / scale * scale - 12 * scale - tip.offsetWidth;
+      tip.style.left = `${Math.min(left, cw.width - tip.offsetWidth - 4)}px`;
+      tip.style.top = `${Math.max(4, top)}px`;
+    }
+
+    function hide() {
+      crossX.classList.add("hidden");
+      crossDot.classList.add("hidden");
+      tip.classList.add("hidden");
+    }
+
+    function nearest(evt) {
+      const rel = svg.getBoundingClientRect();
+      const scale = rel.width / W;
+      const mx = (evt.clientX - rel.left) / scale;
+      let best = 0, bestD = Infinity;
+      data.forEach((d, i) => {
+        const dist = Math.abs(x(i) - mx);
+        if (dist < bestD) { bestD = dist; best = i; }
+      });
+      return { i: best, px: x(best), py: y(mins[best]) };
+    }
+
+    hit.addEventListener("pointermove", evt => {
+      const { i, px, py } = nearest(evt);
+      showAt(i, px, py);
+    });
+    hit.addEventListener("pointerleave", hide);
+
+    /* 键盘可达：容器可聚焦，左右键移动 */
+    let focusIdx = data.length - 1;
+    svg.setAttribute("tabindex", "0");
+    svg.addEventListener("keydown", evt => {
+      if (evt.key === "ArrowLeft" || evt.key === "ArrowRight") {
+        evt.preventDefault();
+        focusIdx = Math.max(0, Math.min(data.length - 1, focusIdx + (evt.key === "ArrowRight" ? 1 : -1)));
+        showAt(focusIdx, x(focusIdx), y(mins[focusIdx]));
+      } else if (evt.key === "Escape") {
+        hide();
+      }
+    });
+
+    /* 表格视图（toggle 由 app 层控制，这里先建好） */
+    let table = null;
+    function buildTable() {
+      table = document.createElement("table");
+      table.className = "stats-table hidden";
+      const thead = document.createElement("thead");
+      const hr = document.createElement("tr");
+      for (const h of ["时间", "学习时长"]) {
+        const th = document.createElement("th");
+        th.textContent = h;
+        hr.append(th);
+      }
+      thead.append(hr);
+      const tbody = document.createElement("tbody");
+      for (const d of [...data].reverse()) {
+        const tr = document.createElement("tr");
+        const td1 = document.createElement("td");
+        td1.textContent = fmtBucketLabel(d.date, granularity);
+        const td2 = document.createElement("td");
+        td2.textContent = fmtDuration(d.seconds);
+        tr.append(td1, td2);
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      container.append(table);
+    }
+    buildTable();
+
+    container._toggleTable = () => {
+      if (table) table.classList.toggle("hidden");
+    };
+  }
+
+  window.Stats = { aggregate, render, fmtBucketLabel, fmtDuration, fmtMinutes };
+})();

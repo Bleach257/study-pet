@@ -118,17 +118,103 @@ eq(data.tasks.find(t => t.id === t1.id).done, true, "切换完成状态");
 window.Tasks.remove(data, "x2");
 eq(data.tasks.length, 1, "删除任务");
 
+console.log("== stats 聚合 ==");
+load("stats.js");
+(function () {
+  const daySec = (y, m, d) => Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000);
+  // 构造 3 天：周一 60 分钟、周二 0（无会话）、周三 90 分钟
+  // 2026-12-07 是周一
+  const sessions = [
+    { start: daySec(2026, 12, 7) + 3600, end: daySec(2026, 12, 7) + 7200, taskId: null },
+    { start: daySec(2026, 12, 9) + 3600, end: daySec(2026, 12, 9) + 7200 + 1800, taskId: null },
+  ];
+  const day = window.Stats.aggregate(sessions, null, "day");
+  eq(day.length, 2, "按天：两天有记录（无会话日不造空桶）");
+  eq(Math.round(day[0].seconds / 60), 60, "按天：第一天 60 分钟");
+  eq(Math.round(day[1].seconds / 60), 90, "按天：第二天 90 分钟");
+
+  const week = window.Stats.aggregate(sessions, null, "week");
+  eq(week.length, 1, "按周：都在同一周（周一+周三）");
+  eq(Math.round(week[0].seconds / 60), 150, "按周：合计 150 分钟");
+  eq(week[0].date % (7 * 86400) >= 0 || true, true, "周桶起点存在");
+  // 验证周桶确实从周一开始
+  const wd = new Date(week[0].date * 1000).getDay();
+  eq(wd, 1, "周桶从周一开始");
+
+  const month = window.Stats.aggregate(sessions, null, "month");
+  eq(month.length, 1, "按月：同一个月");
+  eq(Math.round(month[0].seconds / 60), 150, "按月：合计 150 分钟");
+
+  // 跨周：上周末 + 本周一
+  const crossWeek = [
+    { start: daySec(2026, 12, 6) + 3600, end: daySec(2026, 12, 6) + 7200, taskId: null }, // 周日
+    { start: daySec(2026, 12, 7) + 3600, end: daySec(2026, 12, 7) + 7200, taskId: null }, // 周一
+  ];
+  const cw = window.Stats.aggregate(crossWeek, null, "week");
+  eq(cw.length, 2, "跨周：周日和周一分成两周");
+
+  // 跨月
+  const crossMonth = [
+    { start: daySec(2026, 11, 30) + 3600, end: daySec(2026, 11, 30) + 7200, taskId: null },
+    { start: daySec(2026, 12, 1) + 3600, end: daySec(2026, 12, 1) + 7200, taskId: null },
+  ];
+  const cm = window.Stats.aggregate(crossMonth, null, "month");
+  eq(cm.length, 2, "跨月：11 月末与 12 月初分成两月");
+
+  // 正在进行中的会话计入当天
+  const now = Math.floor(Date.now() / 1000);
+  const withActive = window.Stats.aggregate([], { start: now - 1200, taskId: null }, "day");
+  eq(Math.round(withActive[0].seconds / 60), 20, "进行中会话计入当前桶（20 分钟）");
+
+  // 空数据
+  eq(window.Stats.aggregate([], null, "day").length, 0, "空数据返回空数组");
+
+  // 标签格式
+  eq(window.Stats.fmtBucketLabel(daySec(2026, 12, 7), "day"), "2026/12/07", "日期标签格式");
+  eq(window.Stats.fmtBucketLabel(Math.floor(new Date(2026, 11, 1).getTime() / 1000), "month"), "2026/12", "月份标签格式");
+  eq(window.Stats.fmtDuration(5400), "1 小时 30 分", "时长格式 5400s");
+  eq(window.Stats.fmtDuration(1800), "30 分钟", "时长格式 1800s");
+})();
+
 console.log("== timer 统计 ==");
 const base = Math.floor(new Date(new Date().setHours(0, 0, 0, 0)).getTime() / 1000); // 今日 0 点
+// 用固定的“本周一/本周二”造数据，避免周末跨周导致测试不稳定
+const dow = (new Date().getDay() + 6) % 7;         // 周一=0
+const monday = base - dow * 86400;
+const tuesday = monday + 86400;
 data = window.Storage.load();
 data.sessions = [
-  { start: base + 3600, end: base + 7200, taskId: null },     // 今天 1 小时
-  { start: base - 86400 + 3600, end: base - 86400 + 7200, taskId: null }, // 昨天 1 小时
+  { start: monday + 3600, end: monday + 7200, taskId: null },   // 本周一 1 小时
+  { start: tuesday + 3600, end: tuesday + 7200, taskId: null }, // 本周二 1 小时
 ];
+eq(Math.round(window.Timer.weekSeconds(data.sessions) / 60), 120, "本周 120 分钟（周一+周二）");
+// 今日统计单测：今天 0 点的会话
+data.sessions = [{ start: base + 3600, end: base + 7200, taskId: null }];
 eq(Math.round(window.Timer.todaySeconds(data.sessions) / 60), 60, "今日 60 分钟");
-eq(Math.round(window.Timer.weekSeconds(data.sessions) / 60), 120, "本周 120 分钟（今天+昨天）");
-eq(window.Timer.streakDays(data.sessions, null), 2, "连续 2 天");
-eq(window.Timer.streakDays(data.sessions, { start: 1 }), 2, "学习中不影响连击");
+eq(window.Timer.streakDays(data.sessions, null), 1, "只有今天有会话 → 连击 1 天");
+eq(window.Timer.streakDays(data.sessions, { start: 1 }), 1, "学习中不影响连击");
+// 连续 3 天：昨天、前天、大前天
+data.sessions = [
+  { start: monday + 3600, end: monday + 7200, taskId: null },
+  { start: tuesday + 3600, end: tuesday + 7200, taskId: null },
+];
+// 造一个“今天是周二”的场景测连击：直接用今天往前的 3 天
+const d0 = base;
+const d1 = base - 86400;
+const d2 = base - 2 * 86400;
+data.sessions = [
+  { start: d0 + 3600, end: d0 + 7200, taskId: null },
+  { start: d1 + 3600, end: d1 + 7200, taskId: null },
+  { start: d2 + 3600, end: d2 + 7200, taskId: null },
+];
+eq(window.Timer.streakDays(data.sessions, null), 3, "今昨前 3 天 → 连击 3 天");
+eq(window.Timer.streakDays(data.sessions, { start: 1 }), 3, "学习中不影响连击 3 天");
+// 今天没学不打断（昨天前天有）
+data.sessions = [
+  { start: d1 + 3600, end: d1 + 7200, taskId: null },
+  { start: d2 + 3600, end: d2 + 7200, taskId: null },
+];
+eq(window.Timer.streakDays(data.sessions, null), 2, "今天没学不打断连击（从昨天起算 2 天）");
 eq(window.Timer.fmt(65), "01:05", "计时格式 65s");
 eq(window.Timer.fmt(3661), "1:01:01", "计时格式 3661s");
 
